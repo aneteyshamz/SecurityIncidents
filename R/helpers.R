@@ -5,6 +5,10 @@ library(httr)
 library(dplyr)
 library(tidyr)
 
+if (!exists("%||%")) {
+  `%||%` <- function(x, y) if (is.null(x)) y else x
+}
+
 NVD_API_URL <- "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
 INDUSTRY_KEYWORDS <- list(
