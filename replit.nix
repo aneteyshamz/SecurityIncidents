@@ -1,5 +1,8 @@
 { pkgs }: {
 	deps = [
+   pkgs.rPackages.htmltools
+   pkgs.rPackages.DT
+   pkgs.rPackages.shiny
    pkgs.pandoc
    pkgs.rPackages.scales
    pkgs.rPackages.tidyr
