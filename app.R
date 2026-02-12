@@ -197,7 +197,7 @@ server <- function(input, output, session) {
     analysis = NULL,
     df = NULL,
     status = "Click 'Load NVD Data' to begin",
-    report_ready = file.exists("cyberthreat_analysis.html")
+    report_ready = file.exists("cyberthreat_analysis.html") || file.exists("www/cyberthreat_analysis.html")
   )
 
   observeEvent(input$fetch_btn, {
@@ -461,7 +461,7 @@ server <- function(input, output, session) {
 
   output$report_frame <- renderUI({
     if (rv$report_ready && file.exists("cyberthreat_analysis.html")) {
-      tags$iframe(src = "cyberthreat_analysis.html",
+      tags$iframe(src = "reports/cyberthreat_analysis.html",
                   width = "100%", height = "800px",
                   style = "border: 1px solid #1e293b; border-radius: 12px;")
     } else {
@@ -471,6 +471,8 @@ server <- function(input, output, session) {
     }
   })
 }
+
+addResourcePath("reports", normalizePath("."))
 
 options(shiny.host = "0.0.0.0", shiny.port = 5000)
 shinyApp(ui = ui, server = server)

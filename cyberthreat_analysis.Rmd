@@ -11,6 +11,7 @@ output:
     code_folding: hide
     fig_width: 10
     fig_height: 6
+    self_contained: true
 ---
 
 ```{r setup, include=FALSE}
@@ -21,11 +22,19 @@ knitr::opts_chunk$set(
   fig.align = "center"
 )
 
+lib_path <- paste0(Sys.getenv("HOME"), "/R/library")
+if (dir.exists(lib_path)) .libPaths(c(lib_path, .libPaths()))
+
 library(jsonlite)
 library(ggplot2)
 library(dplyr)
 library(tidyr)
 library(scales)
+library(httr)
+
+if (!exists("%||%")) {
+  `%||%` <- function(x, y) if (is.null(x)) y else x
+}
 
 theme_cyber <- function() {
   theme_minimal() +
@@ -59,8 +68,266 @@ accent_palette <- c("#3b82f6", "#06b6d4", "#a855f7", "#f97316", "#22c55e",
 ```
 
 ```{r load-data}
-data <- fromJSON("data/analysis.json")
-summary_stats <- data$summary
+INDUSTRY_KEYWORDS <- list(
+  "Healthcare" = c("medical", "health", "hospital", "patient", "clinical", "pharma", "dicom", "hl7"),
+  "Finance" = c("bank", "financial", "payment", "trading", "credit", "debit", "swift", "atm", "fintech"),
+  "Energy" = c("scada", "ics", "power", "energy", "grid", "oil", "gas", "utility", "smart meter"),
+  "Government" = c("government", "federal", "military", "defense", "civic", "election", "voting"),
+  "Telecommunications" = c("telecom", "5g", "lte", "cellular", "voip", "sip", "carrier"),
+  "Manufacturing" = c("industrial", "plc", "manufacturing", "factory", "automation", "robotics"),
+  "Retail" = c("retail", "e-commerce", "ecommerce", "shopping", "merchant", "point of sale"),
+  "Education" = c("university", "school", "education", "academic", "student", "learning", "lms"),
+  "Technology" = c("cloud", "saas", "software", "web application", "browser", "api", "server", "database", "linux", "windows"),
+  "Transportation" = c("automotive", "vehicle", "aviation", "railway", "shipping", "logistics")
+)
+
+VENDOR_COUNTRY_MAP <- list(
+  "microsoft" = "United States", "google" = "United States", "apple" = "United States",
+  "adobe" = "United States", "cisco" = "United States", "oracle" = "United States",
+  "ibm" = "United States", "vmware" = "United States", "fortinet" = "United States",
+  "paloaltonetworks" = "United States", "juniper" = "United States",
+  "qualcomm" = "United States", "intel" = "United States", "amd" = "United States",
+  "dell" = "United States", "hp" = "United States", "broadcom" = "United States",
+  "mozilla" = "United States", "jenkins" = "United States", "apache" = "United States",
+  "linux" = "Global (Open Source)", "debian" = "Global (Open Source)",
+  "fedoraproject" = "Global (Open Source)", "redhat" = "United States",
+  "canonical" = "United Kingdom", "samsung" = "South Korea", "lg" = "South Korea",
+  "huawei" = "China", "lenovo" = "China", "zte" = "China", "tencent" = "China",
+  "xiaomi" = "China", "siemens" = "Germany", "sap" = "Germany",
+  "sony" = "Japan", "fujitsu" = "Japan", "nec" = "Japan", "hitachi" = "Japan",
+  "ericsson" = "Sweden", "nokia" = "Finland", "kaspersky" = "Russia",
+  "trendmicro" = "Japan", "asus" = "Taiwan", "dlink" = "Taiwan", "zyxel" = "Taiwan",
+  "netgear" = "United States", "tp-link" = "China",
+  "wordpress" = "United States", "gitlab" = "United States",
+  "elastic" = "Netherlands", "grafana" = "United States"
+)
+
+classify_industry <- function(description) {
+  desc_lower <- tolower(description)
+  industries <- character(0)
+  for (industry in names(INDUSTRY_KEYWORDS)) {
+    for (kw in INDUSTRY_KEYWORDS[[industry]]) {
+      if (grepl(kw, desc_lower, fixed = TRUE)) {
+        industries <- c(industries, industry)
+        break
+      }
+    }
+  }
+  if (length(industries) == 0) industries <- "General/Cross-Industry"
+  return(industries)
+}
+
+get_vendor_from_cve <- function(cve_data) {
+  vendors <- character(0)
+  configs <- cve_data$configurations %||% list()
+  for (config in configs) {
+    nodes <- config$nodes %||% list()
+    for (node in nodes) {
+      matches <- node$cpeMatch %||% list()
+      for (m in matches) {
+        criteria <- m$criteria %||% ""
+        parts <- strsplit(criteria, ":")[[1]]
+        if (length(parts) > 3) vendors <- c(vendors, parts[4])
+      }
+    }
+  }
+  if (length(vendors) == 0) {
+    source_id <- cve_data$sourceIdentifier %||% ""
+    if (grepl("@", source_id)) {
+      domain <- strsplit(strsplit(source_id, "@")[[1]][2], "\\.")[[1]][1]
+      vendors <- c(vendors, domain)
+    }
+  }
+  return(unique(vendors))
+}
+
+get_country_from_vendors <- function(vendors) {
+  countries <- character(0)
+  for (v in vendors) {
+    v_lower <- tolower(gsub("[-_]", "", v))
+    found <- FALSE
+    for (vk in names(VENDOR_COUNTRY_MAP)) {
+      vk_clean <- gsub("[-_]", "", vk)
+      if (grepl(vk_clean, v_lower, fixed = TRUE) || grepl(v_lower, vk_clean, fixed = TRUE)) {
+        countries <- c(countries, VENDOR_COUNTRY_MAP[[vk]])
+        found <- TRUE
+        break
+      }
+    }
+    if (!found) countries <- c(countries, "Other")
+  }
+  return(unique(countries))
+}
+
+extract_cvss <- function(metrics) {
+  result <- list(cvss_score = NA_real_, severity = "UNKNOWN", attack_vector = "UNKNOWN",
+                 attack_complexity = "UNKNOWN", privileges_required = "UNKNOWN",
+                 user_interaction = "UNKNOWN", confidentiality_impact = "UNKNOWN",
+                 integrity_impact = "UNKNOWN", availability_impact = "UNKNOWN", scope = "UNKNOWN")
+  for (version_key in c("cvssMetricV31", "cvssMetricV30")) {
+    metric_list <- metrics[[version_key]]
+    if (!is.null(metric_list) && length(metric_list) > 0) {
+      cvss_data <- metric_list[[1]]$cvssData
+      if (!is.null(cvss_data)) {
+        result$cvss_score <- cvss_data$baseScore %||% NA_real_
+        result$severity <- cvss_data$baseSeverity %||% "UNKNOWN"
+        result$attack_vector <- cvss_data$attackVector %||% "UNKNOWN"
+        result$attack_complexity <- cvss_data$attackComplexity %||% "UNKNOWN"
+        result$privileges_required <- cvss_data$privilegesRequired %||% "UNKNOWN"
+        result$user_interaction <- cvss_data$userInteraction %||% "UNKNOWN"
+        result$confidentiality_impact <- cvss_data$confidentialityImpact %||% "UNKNOWN"
+        result$integrity_impact <- cvss_data$integrityImpact %||% "UNKNOWN"
+        result$availability_impact <- cvss_data$availabilityImpact %||% "UNKNOWN"
+        result$scope <- cvss_data$scope %||% "UNKNOWN"
+        return(result)
+      }
+    }
+  }
+  v2_list <- metrics$cvssMetricV2
+  if (!is.null(v2_list) && length(v2_list) > 0) {
+    cvss_data <- v2_list[[1]]$cvssData
+    if (!is.null(cvss_data)) {
+      result$cvss_score <- cvss_data$baseScore %||% NA_real_
+      result$attack_vector <- cvss_data$accessVector %||% "UNKNOWN"
+      result$attack_complexity <- cvss_data$accessComplexity %||% "UNKNOWN"
+      result$severity <- v2_list[[1]]$baseSeverity %||% "UNKNOWN"
+    }
+  }
+  return(result)
+}
+
+fetch_and_process <- function() {
+  NVD_API_URL <- "https://services.nvd.nist.gov/rest/json/cves/2.0"
+  candidates <- list(
+    list(sd = "2025-03-01T00:00:00.000", ed = "2025-04-03T23:59:59.999"),
+    list(sd = "2025-01-01T00:00:00.000", ed = "2025-03-01T23:59:59.999"),
+    list(sd = "2024-10-01T00:00:00.000", ed = "2025-01-01T23:59:59.999")
+  )
+
+  all_vulns <- list()
+  for (candidate in candidates) {
+    params <- list(resultsPerPage = 2000, startIndex = 0,
+                   lastModStartDate = candidate$sd, lastModEndDate = candidate$ed)
+    tryCatch({
+      resp <- GET(NVD_API_URL, query = params, timeout(60))
+      if (status_code(resp) == 200) {
+        data <- content(resp, as = "parsed", simplifyVector = FALSE)
+        new_vulns <- data$vulnerabilities %||% list()
+        all_vulns <- c(all_vulns, new_vulns)
+        cat("Fetched", length(new_vulns), "CVEs from range", candidate$sd, "to", candidate$ed, "\n")
+        if (length(all_vulns) >= 2000) break
+      }
+      Sys.sleep(6.5)
+    }, error = function(e) { Sys.sleep(6.5) })
+  }
+
+  records <- lapply(all_vulns, function(item) {
+    cve <- item$cve %||% list()
+    cve_id <- cve$id %||% "Unknown"
+    published <- cve$published %||% ""
+    if (nchar(published) > 10) published <- substr(published, 1, 10)
+    desc <- ""
+    for (d in (cve$descriptions %||% list())) {
+      if ((d$lang %||% "") == "en") { desc <- d$value %||% ""; break }
+    }
+    metrics <- cve$metrics %||% list()
+    cvss <- extract_cvss(metrics)
+    vendors <- get_vendor_from_cve(cve)
+    countries <- get_country_from_vendors(vendors)
+    industries <- classify_industry(desc)
+    is_kev <- !is.null(cve$cisaExploitAdd)
+    data.frame(cve_id = cve_id, published = published,
+               description = substr(desc, 1, 300),
+               cvss_score = cvss$cvss_score, severity = cvss$severity,
+               attack_vector = cvss$attack_vector, attack_complexity = cvss$attack_complexity,
+               privileges_required = cvss$privileges_required,
+               user_interaction = cvss$user_interaction,
+               confidentiality_impact = cvss$confidentiality_impact,
+               integrity_impact = cvss$integrity_impact,
+               availability_impact = cvss$availability_impact,
+               scope = cvss$scope,
+               vendors = paste(vendors, collapse = "; "),
+               countries = paste(countries, collapse = "; "),
+               industries = paste(industries, collapse = "; "),
+               is_kev = is_kev, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, records)
+}
+
+if (file.exists("data/analysis.json")) {
+  cat("Loading cached analysis data from data/analysis.json\n")
+  raw_data <- fromJSON("data/analysis.json")
+} else {
+  cat("No cached data found. Fetching live data from NVD API...\n")
+  df <- fetch_and_process()
+
+  raw_data <- list()
+  raw_data$summary <- list(
+    total_cves = nrow(df),
+    scored_cves = sum(!is.na(df$cvss_score)),
+    avg_cvss = round(mean(df$cvss_score, na.rm = TRUE), 2),
+    critical_count = sum(df$severity == "CRITICAL"),
+    high_count = sum(df$severity == "HIGH"),
+    kev_count = sum(df$is_kev)
+  )
+  raw_data$severity_distribution <- as.list(table(df$severity))
+
+  ind_long <- df %>% mutate(industry = strsplit(industries, "; ")) %>% unnest(industry)
+  raw_data$industry_counts <- as.list(sort(table(ind_long$industry), decreasing = TRUE))
+  ind_avg <- ind_long %>% filter(!is.na(cvss_score)) %>%
+    group_by(industry) %>%
+    summarise(avg_score = round(mean(cvss_score, na.rm = TRUE), 2), .groups = "drop")
+  raw_data$industry_avg_severity <- setNames(as.list(ind_avg$avg_score), ind_avg$industry)
+
+  country_long <- df %>% mutate(country = strsplit(countries, "; ")) %>% unnest(country)
+  raw_data$country_counts <- as.list(sort(table(country_long$country), decreasing = TRUE))
+
+  vendor_long <- df %>% mutate(vendor = strsplit(vendors, "; ")) %>% unnest(vendor) %>% filter(vendor != "")
+  raw_data$top_vendors <- as.list(sort(table(vendor_long$vendor), decreasing = TRUE))
+
+  scored <- df %>% filter(!is.na(cvss_score))
+  feature_analysis <- function(col_name) {
+    scored %>% filter(.data[[col_name]] != "UNKNOWN") %>%
+      group_by(feature = .data[[col_name]]) %>%
+      summarise(avg_score = round(mean(cvss_score, na.rm = TRUE), 2), count = n(), .groups = "drop") %>%
+      arrange(desc(avg_score))
+  }
+  raw_data$attack_vector_impact <- feature_analysis("attack_vector")
+  raw_data$attack_complexity_impact <- feature_analysis("attack_complexity")
+  raw_data$privileges_required_impact <- feature_analysis("privileges_required")
+  raw_data$user_interaction_impact <- feature_analysis("user_interaction")
+  raw_data$confidentiality_impact <- feature_analysis("confidentiality_impact")
+  raw_data$integrity_impact <- feature_analysis("integrity_impact")
+  raw_data$availability_impact <- feature_analysis("availability_impact")
+  raw_data$scope_impact <- feature_analysis("scope")
+
+  raw_data$timeline <- as.list(table(df$published))
+  raw_data$top_critical_cves <- df %>% filter(severity == "CRITICAL") %>%
+    arrange(desc(cvss_score)) %>% head(10) %>%
+    select(cve_id, cvss_score, severity, description, attack_vector, published)
+
+  if (!dir.exists("data")) dir.create("data")
+  writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), "data/analysis.json")
+}
+
+summary_stats <- raw_data$summary
+
+safe_named_list_to_df <- function(x, name_col, value_col) {
+  if (is.data.frame(x)) return(x)
+  data.frame(V1 = names(x), V2 = as.numeric(unlist(x)), stringsAsFactors = FALSE) %>%
+    setNames(c(name_col, value_col))
+}
+
+safe_feature_df <- function(x) {
+  if (is.data.frame(x)) return(x)
+  if (is.list(x) && !is.null(x$feature)) {
+    return(data.frame(feature = unlist(x$feature),
+                      avg_score = as.numeric(unlist(x$avg_score)),
+                      count = as.integer(unlist(x$count)),
+                      stringsAsFactors = FALSE))
+  }
+  return(data.frame(feature = character(0), avg_score = numeric(0), count = integer(0)))
+}
 ```
 
 # Executive Summary
@@ -96,10 +363,7 @@ cat(sprintf("
 The severity distribution shows the proportion of vulnerabilities at each CVSS severity level. Critical and High severity vulnerabilities represent the most immediate threats.
 
 ```{r severity-pie, fig.height=5}
-sev_df <- data.frame(
-  severity = names(data$severity_distribution),
-  count = as.numeric(unlist(data$severity_distribution))
-)
+sev_df <- safe_named_list_to_df(raw_data$severity_distribution, "severity", "count")
 
 sev_order <- c("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
 sev_df$severity <- factor(sev_df$severity, levels = sev_order)
@@ -128,11 +392,10 @@ ggplot(sev_df, aes(x = "", y = count, fill = severity)) +
 This chart shows the volume of CVEs published over time, highlighting periods of increased vulnerability disclosure.
 
 ```{r timeline, fig.height=4}
-timeline_df <- data.frame(
-  date = as.Date(names(data$timeline)),
-  count = as.numeric(unlist(data$timeline))
-)
+timeline_df <- safe_named_list_to_df(raw_data$timeline, "date", "count")
+timeline_df$date <- as.Date(timeline_df$date)
 timeline_df <- timeline_df[order(timeline_df$date), ]
+timeline_df <- tail(timeline_df, 365)
 
 ggplot(timeline_df, aes(x = date, y = count)) +
   geom_area(fill = "#3b82f6", alpha = 0.2) +
@@ -155,10 +418,7 @@ ggplot(timeline_df, aes(x = date, y = count)) +
 Industries are classified based on keyword matching in CVE descriptions. This analysis identifies which sectors face the greatest volume of threats.
 
 ```{r industry-bar, fig.height=5}
-ind_df <- data.frame(
-  industry = names(data$industry_counts),
-  count = as.numeric(unlist(data$industry_counts))
-)
+ind_df <- safe_named_list_to_df(raw_data$industry_counts, "industry", "count")
 ind_df <- ind_df[order(ind_df$count), ]
 ind_df$industry <- factor(ind_df$industry, levels = ind_df$industry)
 
@@ -179,10 +439,7 @@ ggplot(ind_df, aes(x = industry, y = count)) +
 Beyond volume, it is important to understand which industries face the most *severe* vulnerabilities on average.
 
 ```{r industry-severity, fig.height=5}
-ind_sev_df <- data.frame(
-  industry = names(data$industry_avg_severity),
-  avg_score = as.numeric(unlist(data$industry_avg_severity))
-)
+ind_sev_df <- safe_named_list_to_df(raw_data$industry_avg_severity, "industry", "avg_score")
 ind_sev_df <- ind_sev_df[order(ind_sev_df$avg_score), ]
 ind_sev_df$industry <- factor(ind_sev_df$industry, levels = ind_sev_df$industry)
 
@@ -211,10 +468,7 @@ ggplot(ind_sev_df, aes(x = industry, y = avg_score, fill = color)) +
 CVEs are mapped to countries based on the headquarters of the affected software vendor.
 
 ```{r country-chart, fig.height=5}
-country_df <- data.frame(
-  country = names(data$country_counts),
-  count = as.numeric(unlist(data$country_counts))
-)
+country_df <- safe_named_list_to_df(raw_data$country_counts, "country", "count")
 country_df <- country_df[order(-country_df$count), ]
 country_df <- head(country_df, 12)
 country_df$country <- factor(country_df$country, levels = rev(country_df$country))
@@ -236,10 +490,7 @@ ggplot(country_df, aes(x = country, y = count, fill = country)) +
 ## Top Affected Vendors
 
 ```{r vendor-chart, fig.height=5}
-vendor_df <- data.frame(
-  vendor = names(data$top_vendors),
-  count = as.numeric(unlist(data$top_vendors))
-)
+vendor_df <- safe_named_list_to_df(raw_data$top_vendors, "vendor", "count")
 vendor_df <- vendor_df[order(-vendor_df$count), ]
 vendor_df <- head(vendor_df, 15)
 vendor_df$vendor <- factor(vendor_df$vendor, levels = rev(vendor_df$vendor))
@@ -264,10 +515,8 @@ Understanding which attack characteristics drive vulnerability severity is criti
 
 ```{r feature-plot-function}
 plot_feature <- function(feature_data, title, subtitle, bar_color) {
-  if (is.null(feature_data) || length(feature_data) == 0) return(NULL)
-
-  df <- as.data.frame(feature_data)
-  if (nrow(df) == 0) return(NULL)
+  df <- safe_feature_df(feature_data)
+  if (nrow(df) == 0) return(ggplot() + theme_void())
 
   df <- df[order(-df$avg_score), ]
   df$feature <- factor(df$feature, levels = rev(df$feature))
@@ -289,7 +538,7 @@ plot_feature <- function(feature_data, title, subtitle, bar_color) {
 How the vulnerability is exploited — network-based attacks tend to have wider reach and higher severity.
 
 ```{r attack-vector, fig.height=3.5}
-plot_feature(data$attack_vector_impact, "Attack Vector Impact on Severity",
+plot_feature(raw_data$attack_vector_impact, "Attack Vector Impact on Severity",
              "How the vulnerability is exploited", "#ef4444")
 ```
 
@@ -298,7 +547,7 @@ plot_feature(data$attack_vector_impact, "Attack Vector Impact on Severity",
 Whether exploitation requires special conditions — lower complexity means easier to exploit.
 
 ```{r attack-complexity, fig.height=3}
-plot_feature(data$attack_complexity_impact, "Attack Complexity Impact on Severity",
+plot_feature(raw_data$attack_complexity_impact, "Attack Complexity Impact on Severity",
              "Difficulty level required to exploit the vulnerability", "#f97316")
 ```
 
@@ -307,7 +556,7 @@ plot_feature(data$attack_complexity_impact, "Attack Complexity Impact on Severit
 The level of access an attacker needs before exploitation.
 
 ```{r privileges-required, fig.height=3}
-plot_feature(data$privileges_required_impact, "Privileges Required Impact on Severity",
+plot_feature(raw_data$privileges_required_impact, "Privileges Required Impact on Severity",
              "Access level needed by the attacker", "#eab308")
 ```
 
@@ -316,7 +565,7 @@ plot_feature(data$privileges_required_impact, "Privileges Required Impact on Sev
 Whether a victim needs to take some action (e.g., clicking a link) for the exploit to succeed.
 
 ```{r user-interaction, fig.height=3}
-plot_feature(data$user_interaction_impact, "User Interaction Impact on Severity",
+plot_feature(raw_data$user_interaction_impact, "User Interaction Impact on Severity",
              "Whether victim participation is needed", "#22c55e")
 ```
 
@@ -325,7 +574,7 @@ plot_feature(data$user_interaction_impact, "User Interaction Impact on Severity"
 The degree to which data confidentiality is compromised.
 
 ```{r confidentiality, fig.height=3}
-plot_feature(data$confidentiality_impact, "Confidentiality Impact on Severity",
+plot_feature(raw_data$confidentiality_impact, "Confidentiality Impact on Severity",
              "Data exposure risk level", "#3b82f6")
 ```
 
@@ -334,7 +583,7 @@ plot_feature(data$confidentiality_impact, "Confidentiality Impact on Severity",
 The degree to which data integrity can be compromised.
 
 ```{r integrity, fig.height=3}
-plot_feature(data$integrity_impact, "Integrity Impact on Severity",
+plot_feature(raw_data$integrity_impact, "Integrity Impact on Severity",
              "Data modification risk level", "#a855f7")
 ```
 
@@ -343,7 +592,7 @@ plot_feature(data$integrity_impact, "Integrity Impact on Severity",
 The degree to which service availability can be disrupted.
 
 ```{r availability, fig.height=3}
-plot_feature(data$availability_impact, "Availability Impact on Severity",
+plot_feature(raw_data$availability_impact, "Availability Impact on Severity",
              "Service disruption risk level", "#06b6d4")
 ```
 
@@ -352,7 +601,7 @@ plot_feature(data$availability_impact, "Availability Impact on Severity",
 Whether the vulnerability impact extends beyond the vulnerable component to affect other components.
 
 ```{r scope, fig.height=3}
-plot_feature(data$scope_impact, "Scope Impact on Severity",
+plot_feature(raw_data$scope_impact, "Scope Impact on Severity",
              "Whether impact extends beyond the vulnerable component", "#ec4899")
 ```
 
@@ -361,10 +610,10 @@ plot_feature(data$scope_impact, "Scope Impact on Severity",
 # Key Findings: What Drives Severity
 
 ```{r key-findings, results='asis'}
-av_df <- as.data.frame(data$attack_vector_impact)
-ac_df <- as.data.frame(data$attack_complexity_impact)
-pr_df <- as.data.frame(data$privileges_required_impact)
-ci_df <- as.data.frame(data$confidentiality_impact)
+av_df <- safe_feature_df(raw_data$attack_vector_impact)
+ac_df <- safe_feature_df(raw_data$attack_complexity_impact)
+pr_df <- safe_feature_df(raw_data$privileges_required_impact)
+ci_df <- safe_feature_df(raw_data$confidentiality_impact)
 
 if (nrow(av_df) > 0) {
   top_av <- av_df[which.max(av_df$avg_score), ]
@@ -403,7 +652,22 @@ cat(sprintf("\n**Overall**: %.1f%% of analyzed CVEs are Critical and %.1f%% are 
 The most severe recently published vulnerabilities, ranked by CVSS score.
 
 ```{r critical-table, results='asis'}
-crit_df <- as.data.frame(data$top_critical_cves)
+crit_raw <- raw_data$top_critical_cves
+if (is.data.frame(crit_raw)) {
+  crit_df <- crit_raw
+} else if (is.list(crit_raw) && !is.null(crit_raw$cve_id)) {
+  crit_df <- data.frame(
+    cve_id = unlist(crit_raw$cve_id),
+    cvss_score = as.numeric(unlist(crit_raw$cvss_score)),
+    severity = unlist(crit_raw$severity),
+    description = unlist(crit_raw$description),
+    attack_vector = unlist(crit_raw$attack_vector),
+    published = unlist(crit_raw$published),
+    stringsAsFactors = FALSE
+  )
+} else {
+  crit_df <- data.frame()
+}
 
 if (nrow(crit_df) > 0) {
   crit_df$link <- paste0("[", crit_df$cve_id, "](https://nvd.nist.gov/vuln/detail/", crit_df$cve_id, ")")
