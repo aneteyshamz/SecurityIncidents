@@ -67,93 +67,62 @@ cached_data = {
 }
 
 
+def paginate_nvd(params, max_records=6000):
+    all_vulns = []
+    response = requests.get(NVD_API_URL, params=params, timeout=60)
+    if response.status_code != 200:
+        return all_vulns
+    data = response.json()
+    total_results = data.get("totalResults", 0)
+    all_vulns.extend(data.get("vulnerabilities", []))
+    cached_data["fetch_progress"] = min(95, int(len(all_vulns) / max(total_results, 1) * 100))
+
+    while len(all_vulns) < total_results and len(all_vulns) < max_records:
+        time.sleep(6.5)
+        params["startIndex"] = len(all_vulns)
+        resp = requests.get(NVD_API_URL, params=params, timeout=60)
+        if resp.status_code != 200:
+            break
+        page_data = resp.json()
+        new_vulns = page_data.get("vulnerabilities", [])
+        if not new_vulns:
+            break
+        all_vulns.extend(new_vulns)
+        cached_data["fetch_progress"] = min(95, int(len(all_vulns) / max(total_results, 1) * 100))
+    return all_vulns
+
+
 def fetch_nvd_data():
     cached_data["is_fetching"] = True
     cached_data["fetch_progress"] = 0
     cached_data["error"] = None
 
-    all_vulns = []
     try:
-        end_date = datetime(2025, 10, 1)
-        start_date = end_date - timedelta(days=120)
+        all_vulns = []
 
-        date_ranges = [
-            ("lastModStartDate", "lastModEndDate"),
-            ("pubStartDate", "pubEndDate"),
+        candidates = [
+            ("lastModStartDate", "lastModEndDate", datetime(2025, 3, 1), datetime(2025, 4, 3)),
+            ("lastModStartDate", "lastModEndDate", datetime(2025, 1, 1), datetime(2025, 3, 1)),
+            ("lastModStartDate", "lastModEndDate", datetime(2024, 10, 1), datetime(2025, 1, 1)),
+            ("lastModStartDate", "lastModEndDate", datetime(2024, 7, 1), datetime(2024, 10, 1)),
         ]
 
-        success = False
-        for start_key, end_key in date_ranges:
+        for start_key, end_key, sd, ed in candidates:
             params = {
-                start_key: start_date.strftime("%Y-%m-%dT00:00:00.000"),
-                end_key: end_date.strftime("%Y-%m-%dT23:59:59.999"),
+                start_key: sd.strftime("%Y-%m-%dT00:00:00.000"),
+                end_key: ed.strftime("%Y-%m-%dT23:59:59.999"),
                 "resultsPerPage": 2000,
                 "startIndex": 0
             }
             try:
-                response = requests.get(NVD_API_URL, params=params, timeout=60)
-                if response.status_code == 404:
-                    continue
-                response.raise_for_status()
-                data = response.json()
-                total_results = data.get("totalResults", 0)
-                if total_results > 0:
-                    all_vulns.extend(data.get("vulnerabilities", []))
-                    cached_data["fetch_progress"] = min(100, int(len(all_vulns) / max(total_results, 1) * 100))
-                    success = True
-
-                    while len(all_vulns) < total_results and len(all_vulns) < 6000:
-                        time.sleep(6.5)
-                        params["startIndex"] = len(all_vulns)
-                        resp = requests.get(NVD_API_URL, params=params, timeout=60)
-                        if resp.status_code != 200:
-                            break
-                        page_data = resp.json()
-                        new_vulns = page_data.get("vulnerabilities", [])
-                        if not new_vulns:
-                            break
-                        all_vulns.extend(new_vulns)
-                        cached_data["fetch_progress"] = min(100, int(len(all_vulns) / max(total_results, 1) * 100))
-                    break
-            except requests.exceptions.RequestException:
-                continue
-
-        if not success and not all_vulns:
-            for offset_months in [3, 6, 9, 12]:
-                try_end = datetime(2025, 10, 1) - timedelta(days=30 * (offset_months - 3))
-                try_start = try_end - timedelta(days=120)
-                params = {
-                    "pubStartDate": try_start.strftime("%Y-%m-%dT00:00:00.000"),
-                    "pubEndDate": try_end.strftime("%Y-%m-%dT23:59:59.999"),
-                    "resultsPerPage": 2000,
-                    "startIndex": 0
-                }
-                try:
-                    response = requests.get(NVD_API_URL, params=params, timeout=60)
-                    if response.status_code != 200:
-                        continue
-                    data = response.json()
-                    total_results = data.get("totalResults", 0)
-                    if total_results > 0:
-                        all_vulns.extend(data.get("vulnerabilities", []))
-                        cached_data["fetch_progress"] = min(100, int(len(all_vulns) / max(total_results, 1) * 100))
-
-                        while len(all_vulns) < total_results and len(all_vulns) < 6000:
-                            time.sleep(6.5)
-                            params["startIndex"] = len(all_vulns)
-                            resp = requests.get(NVD_API_URL, params=params, timeout=60)
-                            if resp.status_code != 200:
-                                break
-                            page_data = resp.json()
-                            new_vulns = page_data.get("vulnerabilities", [])
-                            if not new_vulns:
-                                break
-                            all_vulns.extend(new_vulns)
-                            cached_data["fetch_progress"] = min(100, int(len(all_vulns) / max(total_results, 1) * 100))
+                vulns = paginate_nvd(params, max_records=6000 - len(all_vulns))
+                if vulns:
+                    all_vulns.extend(vulns)
+                    if len(all_vulns) >= 2000:
                         break
-                except requests.exceptions.RequestException:
-                    time.sleep(6.5)
-                    continue
+            except Exception:
+                time.sleep(6.5)
+                continue
 
         if not all_vulns:
             cached_data["error"] = "Could not retrieve data from NVD API. The service may be temporarily unavailable. Please try again later."
