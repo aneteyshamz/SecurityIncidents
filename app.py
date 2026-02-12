@@ -1,11 +1,12 @@
 import json
+import os
 import time
 import threading
 from datetime import datetime, timedelta
 
 import requests
 import pandas as pd
-from flask import Flask, render_template, jsonify
+from flask import Flask, render_template, jsonify, send_file
 
 app = Flask(__name__)
 
@@ -401,6 +402,14 @@ def api_analysis():
     records = process_vulnerabilities(cached_data["vulnerabilities"])
     analysis = build_analysis(records)
     return jsonify(analysis)
+
+
+@app.route("/report")
+def report():
+    report_path = os.path.join(os.path.dirname(__file__), "cyberthreat_analysis.html")
+    if os.path.exists(report_path):
+        return send_file(report_path)
+    return "Report not generated yet. Run the R Markdown render first.", 404
 
 
 if __name__ == "__main__":

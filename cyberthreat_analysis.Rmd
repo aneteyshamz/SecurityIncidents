@@ -1,0 +1,431 @@
+---
+title: "Cyberthreat Analysis Report"
+subtitle: "Live Vulnerability Data from the NIST National Vulnerability Database (NVD)"
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  html_document:
+    theme: darkly
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    fig_width: 10
+    fig_height: 6
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center"
+)
+
+library(jsonlite)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(scales)
+
+theme_cyber <- function() {
+  theme_minimal() +
+    theme(
+      plot.background = element_rect(fill = "#0a0e17", color = NA),
+      panel.background = element_rect(fill = "#111827", color = NA),
+      panel.grid.major = element_line(color = "#1e293b", linewidth = 0.3),
+      panel.grid.minor = element_blank(),
+      text = element_text(color = "#e2e8f0", family = "sans"),
+      plot.title = element_text(color = "#06b6d4", size = 14, face = "bold"),
+      plot.subtitle = element_text(color = "#94a3b8", size = 10),
+      axis.text = element_text(color = "#94a3b8", size = 9),
+      axis.title = element_text(color = "#e2e8f0", size = 10),
+      legend.background = element_rect(fill = "#111827", color = NA),
+      legend.text = element_text(color = "#e2e8f0"),
+      legend.title = element_text(color = "#e2e8f0"),
+      strip.text = element_text(color = "#e2e8f0", face = "bold")
+    )
+}
+
+severity_colors <- c(
+  "CRITICAL" = "#ef4444",
+  "HIGH" = "#f97316",
+  "MEDIUM" = "#eab308",
+  "LOW" = "#22c55e",
+  "UNKNOWN" = "#475569"
+)
+
+accent_palette <- c("#3b82f6", "#06b6d4", "#a855f7", "#f97316", "#22c55e",
+                    "#ef4444", "#eab308", "#ec4899", "#8b5cf6", "#14b8a6")
+```
+
+```{r load-data}
+data <- fromJSON("data/analysis.json")
+summary_stats <- data$summary
+```
+
+# Executive Summary
+
+This report analyzes **`r format(summary_stats$total_cves, big.mark=",")`** Common Vulnerabilities and Exposures (CVEs) recently modified in the National Vulnerability Database. The analysis examines severity distributions, affected industries, geographic origins, and the specific attack characteristics that drive vulnerability severity.
+
+```{r summary-table, results='asis'}
+cat(sprintf("
+| Metric | Value |
+|:-------|------:|
+| Total CVEs Analyzed | %s |
+| Critical Severity | %s |
+| High Severity | %s |
+| Average CVSS Score | %.2f |
+| Known Exploited (KEV) | %d |
+| CVSS Scored | %s |
+",
+  format(summary_stats$total_cves, big.mark = ","),
+  format(summary_stats$critical_count, big.mark = ","),
+  format(summary_stats$high_count, big.mark = ","),
+  summary_stats$avg_cvss,
+  summary_stats$kev_count,
+  format(summary_stats$scored_cves, big.mark = ",")
+))
+```
+
+---
+
+# Threat Landscape Overview
+
+## Severity Distribution
+
+The severity distribution shows the proportion of vulnerabilities at each CVSS severity level. Critical and High severity vulnerabilities represent the most immediate threats.
+
+```{r severity-pie, fig.height=5}
+sev_df <- data.frame(
+  severity = names(data$severity_distribution),
+  count = as.numeric(unlist(data$severity_distribution))
+)
+
+sev_order <- c("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
+sev_df$severity <- factor(sev_df$severity, levels = sev_order)
+sev_df <- sev_df[order(sev_df$severity), ]
+sev_df$pct <- round(sev_df$count / sum(sev_df$count) * 100, 1)
+sev_df$label <- paste0(sev_df$severity, "\n", sev_df$pct, "%\n(n=", format(sev_df$count, big.mark = ","), ")")
+
+ggplot(sev_df, aes(x = "", y = count, fill = severity)) +
+  geom_bar(stat = "identity", width = 1, color = "#0a0e17", linewidth = 0.5) +
+  coord_polar("y") +
+  scale_fill_manual(values = severity_colors) +
+  geom_text(aes(label = label),
+            position = position_stack(vjust = 0.5),
+            color = "white", size = 3, fontface = "bold") +
+  labs(title = "CVE Severity Distribution",
+       subtitle = paste("Based on", format(sum(sev_df$count), big.mark = ","), "vulnerabilities")) +
+  theme_cyber() +
+  theme(axis.text = element_blank(),
+        axis.title = element_blank(),
+        panel.grid = element_blank(),
+        legend.position = "none")
+```
+
+## Vulnerability Timeline
+
+This chart shows the volume of CVEs published over time, highlighting periods of increased vulnerability disclosure.
+
+```{r timeline, fig.height=4}
+timeline_df <- data.frame(
+  date = as.Date(names(data$timeline)),
+  count = as.numeric(unlist(data$timeline))
+)
+timeline_df <- timeline_df[order(timeline_df$date), ]
+
+ggplot(timeline_df, aes(x = date, y = count)) +
+  geom_area(fill = "#3b82f6", alpha = 0.2) +
+  geom_line(color = "#3b82f6", linewidth = 0.8) +
+  geom_smooth(method = "loess", se = FALSE, color = "#06b6d4",
+              linewidth = 0.6, linetype = "dashed", span = 0.3) +
+  scale_x_date(date_labels = "%b %d", date_breaks = "2 weeks") +
+  labs(title = "CVE Publication Timeline",
+       subtitle = "Daily count of published vulnerabilities with trend line",
+       x = "Date", y = "CVEs Published") +
+  theme_cyber()
+```
+
+---
+
+# Industry & Geographic Impact
+
+## Affected Industries
+
+Industries are classified based on keyword matching in CVE descriptions. This analysis identifies which sectors face the greatest volume of threats.
+
+```{r industry-bar, fig.height=5}
+ind_df <- data.frame(
+  industry = names(data$industry_counts),
+  count = as.numeric(unlist(data$industry_counts))
+)
+ind_df <- ind_df[order(ind_df$count), ]
+ind_df$industry <- factor(ind_df$industry, levels = ind_df$industry)
+
+ggplot(ind_df, aes(x = industry, y = count)) +
+  geom_col(fill = "#06b6d4", width = 0.7) +
+  geom_text(aes(label = format(count, big.mark = ",")),
+            hjust = -0.1, color = "#e2e8f0", size = 3.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "CVE Counts by Industry Sector",
+       subtitle = "Based on keyword classification of vulnerability descriptions",
+       x = NULL, y = "Number of CVEs") +
+  theme_cyber()
+```
+
+## Average Severity by Industry
+
+Beyond volume, it is important to understand which industries face the most *severe* vulnerabilities on average.
+
+```{r industry-severity, fig.height=5}
+ind_sev_df <- data.frame(
+  industry = names(data$industry_avg_severity),
+  avg_score = as.numeric(unlist(data$industry_avg_severity))
+)
+ind_sev_df <- ind_sev_df[order(ind_sev_df$avg_score), ]
+ind_sev_df$industry <- factor(ind_sev_df$industry, levels = ind_sev_df$industry)
+
+ind_sev_df$color <- case_when(
+  ind_sev_df$avg_score >= 8 ~ "#ef4444",
+  ind_sev_df$avg_score >= 6.5 ~ "#f97316",
+  ind_sev_df$avg_score >= 4 ~ "#eab308",
+  TRUE ~ "#22c55e"
+)
+
+ggplot(ind_sev_df, aes(x = industry, y = avg_score, fill = color)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f", avg_score)),
+            hjust = -0.1, color = "#e2e8f0", size = 3.2) +
+  coord_flip() +
+  scale_fill_identity() +
+  scale_y_continuous(limits = c(0, 10), expand = expansion(mult = c(0, 0.05))) +
+  labs(title = "Average CVSS Score by Industry",
+       subtitle = "Red = Critical (8+), Orange = High (6.5+), Yellow = Medium (4+), Green = Low",
+       x = NULL, y = "Average CVSS Score") +
+  theme_cyber()
+```
+
+## Geographic Distribution (Vendor Country of Origin)
+
+CVEs are mapped to countries based on the headquarters of the affected software vendor.
+
+```{r country-chart, fig.height=5}
+country_df <- data.frame(
+  country = names(data$country_counts),
+  count = as.numeric(unlist(data$country_counts))
+)
+country_df <- country_df[order(-country_df$count), ]
+country_df <- head(country_df, 12)
+country_df$country <- factor(country_df$country, levels = rev(country_df$country))
+
+ggplot(country_df, aes(x = country, y = count, fill = country)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = format(count, big.mark = ",")),
+            hjust = -0.1, color = "#e2e8f0", size = 3.2) +
+  coord_flip() +
+  scale_fill_manual(values = rep(accent_palette, length.out = nrow(country_df))) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "CVE Count by Vendor Country of Origin",
+       subtitle = "Where affected software vendors are headquartered",
+       x = NULL, y = "Number of CVEs") +
+  theme_cyber() +
+  theme(legend.position = "none")
+```
+
+## Top Affected Vendors
+
+```{r vendor-chart, fig.height=5}
+vendor_df <- data.frame(
+  vendor = names(data$top_vendors),
+  count = as.numeric(unlist(data$top_vendors))
+)
+vendor_df <- vendor_df[order(-vendor_df$count), ]
+vendor_df <- head(vendor_df, 15)
+vendor_df$vendor <- factor(vendor_df$vendor, levels = rev(vendor_df$vendor))
+
+ggplot(vendor_df, aes(x = vendor, y = count)) +
+  geom_col(fill = "#a855f7", width = 0.7) +
+  geom_text(aes(label = format(count, big.mark = ",")),
+            hjust = -0.1, color = "#e2e8f0", size = 3.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "Top Affected Software Vendors",
+       subtitle = "Vendors with the highest number of CVEs",
+       x = NULL, y = "Number of CVEs") +
+  theme_cyber()
+```
+
+---
+
+# Severity Factor Analysis
+
+Understanding which attack characteristics drive vulnerability severity is critical for prioritizing defenses. The CVSS (Common Vulnerability Scoring System) breaks vulnerabilities down into several components. Below, we analyze how each factor correlates with the average CVSS severity score.
+
+```{r feature-plot-function}
+plot_feature <- function(feature_data, title, subtitle, bar_color) {
+  if (is.null(feature_data) || length(feature_data) == 0) return(NULL)
+
+  df <- as.data.frame(feature_data)
+  if (nrow(df) == 0) return(NULL)
+
+  df <- df[order(-df$avg_score), ]
+  df$feature <- factor(df$feature, levels = rev(df$feature))
+  df$label <- paste0(sprintf("%.1f", df$avg_score), "  (n=", format(df$count, big.mark = ","), ")")
+
+  ggplot(df, aes(x = feature, y = avg_score)) +
+    geom_col(fill = bar_color, width = 0.6) +
+    geom_text(aes(label = label), hjust = -0.05, color = "#e2e8f0", size = 3.2) +
+    coord_flip() +
+    scale_y_continuous(limits = c(0, 10), expand = expansion(mult = c(0, 0.15))) +
+    labs(title = title, subtitle = subtitle,
+         x = NULL, y = "Average CVSS Score") +
+    theme_cyber()
+}
+```
+
+## Attack Vector
+
+How the vulnerability is exploited — network-based attacks tend to have wider reach and higher severity.
+
+```{r attack-vector, fig.height=3.5}
+plot_feature(data$attack_vector_impact, "Attack Vector Impact on Severity",
+             "How the vulnerability is exploited", "#ef4444")
+```
+
+## Attack Complexity
+
+Whether exploitation requires special conditions — lower complexity means easier to exploit.
+
+```{r attack-complexity, fig.height=3}
+plot_feature(data$attack_complexity_impact, "Attack Complexity Impact on Severity",
+             "Difficulty level required to exploit the vulnerability", "#f97316")
+```
+
+## Privileges Required
+
+The level of access an attacker needs before exploitation.
+
+```{r privileges-required, fig.height=3}
+plot_feature(data$privileges_required_impact, "Privileges Required Impact on Severity",
+             "Access level needed by the attacker", "#eab308")
+```
+
+## User Interaction
+
+Whether a victim needs to take some action (e.g., clicking a link) for the exploit to succeed.
+
+```{r user-interaction, fig.height=3}
+plot_feature(data$user_interaction_impact, "User Interaction Impact on Severity",
+             "Whether victim participation is needed", "#22c55e")
+```
+
+## Confidentiality Impact
+
+The degree to which data confidentiality is compromised.
+
+```{r confidentiality, fig.height=3}
+plot_feature(data$confidentiality_impact, "Confidentiality Impact on Severity",
+             "Data exposure risk level", "#3b82f6")
+```
+
+## Integrity Impact
+
+The degree to which data integrity can be compromised.
+
+```{r integrity, fig.height=3}
+plot_feature(data$integrity_impact, "Integrity Impact on Severity",
+             "Data modification risk level", "#a855f7")
+```
+
+## Availability Impact
+
+The degree to which service availability can be disrupted.
+
+```{r availability, fig.height=3}
+plot_feature(data$availability_impact, "Availability Impact on Severity",
+             "Service disruption risk level", "#06b6d4")
+```
+
+## Scope
+
+Whether the vulnerability impact extends beyond the vulnerable component to affect other components.
+
+```{r scope, fig.height=3}
+plot_feature(data$scope_impact, "Scope Impact on Severity",
+             "Whether impact extends beyond the vulnerable component", "#ec4899")
+```
+
+---
+
+# Key Findings: What Drives Severity
+
+```{r key-findings, results='asis'}
+av_df <- as.data.frame(data$attack_vector_impact)
+ac_df <- as.data.frame(data$attack_complexity_impact)
+pr_df <- as.data.frame(data$privileges_required_impact)
+ci_df <- as.data.frame(data$confidentiality_impact)
+
+if (nrow(av_df) > 0) {
+  top_av <- av_df[which.max(av_df$avg_score), ]
+  cat(sprintf("- **Attack Vector**: *%s*-based attacks have the highest average severity (%.1f CVSS), accounting for %s CVEs.\n",
+              top_av$feature, top_av$avg_score, format(top_av$count, big.mark = ",")))
+}
+
+if (nrow(ac_df) > 0) {
+  top_ac <- ac_df[which.max(ac_df$avg_score), ]
+  cat(sprintf("- **Attack Complexity**: *%s* complexity vulnerabilities average %.1f CVSS across %s CVEs.\n",
+              top_ac$feature, top_ac$avg_score, format(top_ac$count, big.mark = ",")))
+}
+
+if (nrow(pr_df) > 0) {
+  top_pr <- pr_df[which.max(pr_df$avg_score), ]
+  cat(sprintf("- **Privileges Required**: Attacks requiring *%s* privileges are most severe (avg %.1f CVSS).\n",
+              top_pr$feature, top_pr$avg_score))
+}
+
+if (nrow(ci_df) > 0) {
+  top_ci <- ci_df[which.max(ci_df$avg_score), ]
+  cat(sprintf("- **Confidentiality Impact**: *%s* confidentiality impact correlates with %.1f avg CVSS.\n",
+              top_ci$feature, top_ci$avg_score))
+}
+
+critical_pct <- round(summary_stats$critical_count / summary_stats$total_cves * 100, 1)
+high_pct <- round(summary_stats$high_count / summary_stats$total_cves * 100, 1)
+cat(sprintf("\n**Overall**: %.1f%% of analyzed CVEs are Critical and %.1f%% are High severity, with an average CVSS score of %.2f across all scored vulnerabilities.\n",
+            critical_pct, high_pct, summary_stats$avg_cvss))
+```
+
+---
+
+# Top Critical Vulnerabilities
+
+The most severe recently published vulnerabilities, ranked by CVSS score.
+
+```{r critical-table, results='asis'}
+crit_df <- as.data.frame(data$top_critical_cves)
+
+if (nrow(crit_df) > 0) {
+  crit_df$link <- paste0("[", crit_df$cve_id, "](https://nvd.nist.gov/vuln/detail/", crit_df$cve_id, ")")
+  crit_df$description <- substr(crit_df$description, 1, 120)
+  crit_df$description <- paste0(crit_df$description, "...")
+
+  display_df <- crit_df[, c("link", "cvss_score", "severity", "attack_vector", "published", "description")]
+  colnames(display_df) <- c("CVE ID", "Score", "Severity", "Attack Vector", "Published", "Description")
+
+  knitr::kable(display_df, format = "markdown", align = c("l", "r", "l", "l", "l", "l"))
+}
+```
+
+---
+
+# Methodology
+
+- **Data Source**: NIST National Vulnerability Database (NVD) API 2.0
+- **Scope**: Recently modified CVEs fetched via `lastModStartDate`/`lastModEndDate` parameters
+- **Severity Scoring**: CVSS v3.1 preferred, fallback to v3.0, then v2.0
+- **Industry Classification**: Keyword-based matching on CVE descriptions against predefined industry vocabularies
+- **Country Attribution**: Vendor-to-country mapping based on corporate headquarters of affected software vendors
+- **Severity Factor Analysis**: Grouping CVEs by each CVSS component and computing average base scores
+
+*Report generated from live NVD data on `r format(Sys.time(), '%B %d, %Y at %H:%M UTC')`.*
