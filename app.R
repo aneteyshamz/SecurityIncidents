@@ -87,6 +87,8 @@ ui <- dashboardPage(
     sidebarMenu(
       id = "tabs",
       menuItem("Dashboard", tabName = "dashboard", icon = icon("shield-alt")),
+      menuItem("Data Capture", tabName = "capture", icon = icon("cloud-download-alt")),
+      menuItem("Data Cleansing", tabName = "cleansing", icon = icon("broom")),
       menuItem("Industry Impact", tabName = "industry", icon = icon("industry")),
       menuItem("Geographic Impact", tabName = "geographic", icon = icon("globe")),
       menuItem("Severity Factors", tabName = "severity", icon = icon("chart-bar")),
@@ -127,6 +129,136 @@ ui <- dashboardPage(
                     plotlyOutput("timeline_chart", height = "350px"))
               )
       ),
+      tabItem(tabName = "capture",
+              h3(class = "section-title", "Stage 1: Data Capture"),
+              p(style = "color: #94a3b8; margin-bottom: 15px;",
+                "This stage shows how raw vulnerability data is fetched from the NVD API."),
+              fluidRow(
+                box(title = "API Configuration", width = 6, solidHeader = FALSE,
+                    tags$div(class = "feature-card",
+                      tags$h4("Data Source"),
+                      tags$table(style = "width:100%; color: #e2e8f0; font-size: 0.9rem;",
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "API"),
+                                tags$td(style = "padding: 6px 0;", "NIST NVD API 2.0")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Endpoint"),
+                                tags$td(style = "padding: 6px 0; font-family: monospace; font-size: 0.8rem;",
+                                        "https://services.nvd.nist.gov/rest/json/cves/2.0")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Method"), tags$td(style = "padding: 6px 0;", "GET (REST API)")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Auth"), tags$td(style = "padding: 6px 0;", "None required (public API)")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Rate Limit"), tags$td(style = "padding: 6px 0;", "6.5s delay between requests")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Page Size"), tags$td(style = "padding: 6px 0;", "2,000 records per request")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Date Filter"), tags$td(style = "padding: 6px 0;", "lastModStartDate / lastModEndDate")),
+                        tags$tr(tags$td(style = "padding: 6px 0; color: #94a3b8;", "Target"), tags$td(style = "padding: 6px 0;", "2,000+ recently modified CVEs"))
+                      )
+                    ),
+                    tags$div(class = "feature-card", style = "margin-top: 15px;",
+                      tags$h4("Date Ranges Queried"),
+                      tags$p(style = "color: #94a3b8; font-size: 0.82rem;",
+                             "The API is queried with cascading date ranges until enough data is collected:"),
+                      tags$ol(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 20px;",
+                        tags$li("March 2025 - April 2025"),
+                        tags$li("January 2025 - March 2025"),
+                        tags$li("October 2024 - January 2025"),
+                        tags$li("July 2024 - October 2024")
+                      )
+                    )
+                ),
+                box(title = "Fetch Activity Log", width = 6, solidHeader = FALSE,
+                    tags$div(style = "background: #0a0e17; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; max-height: 400px; overflow-y: auto;",
+                      uiOutput("fetch_log_display")
+                    )
+                )
+              ),
+              fluidRow(
+                box(title = "Raw API Response Sample (First 5 Records)", width = 12, solidHeader = FALSE,
+                    p(style = "color: #94a3b8; font-size: 0.82rem; margin-bottom: 10px;",
+                      "Preview of raw data structure before any processing or cleansing is applied."),
+                    DT::dataTableOutput("raw_sample_table")
+                )
+              ),
+              fluidRow(
+                box(title = "Raw JSON Structure (Single CVE)", width = 12, solidHeader = FALSE,
+                    p(style = "color: #94a3b8; font-size: 0.82rem; margin-bottom: 10px;",
+                      "Example of the nested JSON structure returned by the NVD API for one vulnerability."),
+                    verbatimTextOutput("raw_json_preview")
+                )
+              )
+      ),
+
+      tabItem(tabName = "cleansing",
+              h3(class = "section-title", "Stage 2: Data Cleansing & Transformation"),
+              p(style = "color: #94a3b8; margin-bottom: 15px;",
+                "This stage shows how raw API data is cleaned, transformed, and enriched for analysis."),
+              fluidRow(
+                box(title = "Processing Pipeline", width = 6, solidHeader = FALSE,
+                    tags$div(class = "feature-card",
+                      tags$h4("Step 1: Field Extraction"),
+                      tags$p(class = "subtitle", "Extract structured fields from nested JSON"),
+                      tags$ul(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 18px;",
+                        tags$li("CVE ID, published date, description (English only)"),
+                        tags$li("CVSS scores: prefer v3.1, fallback to v3.0, then v2.0"),
+                        tags$li("Attack characteristics: vector, complexity, privileges, interaction"),
+                        tags$li("Impact metrics: confidentiality, integrity, availability, scope"),
+                        tags$li("Truncate dates to YYYY-MM-DD, descriptions to 300 chars")
+                      )
+                    ),
+                    tags$div(class = "feature-card", style = "margin-top: 15px;",
+                      tags$h4("Step 2: Vendor & Country Enrichment"),
+                      tags$p(class = "subtitle", "Derive vendor and geographic data from CPE configurations"),
+                      tags$ul(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 18px;",
+                        tags$li("Parse CPE match strings to extract vendor names"),
+                        tags$li("Fallback: extract vendor from sourceIdentifier email domain"),
+                        tags$li("Map vendors to countries using a lookup table of 45+ known vendors"),
+                        tags$li("Unmatched vendors tagged as 'Other'")
+                      )
+                    ),
+                    tags$div(class = "feature-card", style = "margin-top: 15px;",
+                      tags$h4("Step 3: Industry Classification"),
+                      tags$p(class = "subtitle", "Classify CVEs into industry sectors using keyword matching"),
+                      tags$ul(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 18px;",
+                        tags$li("10 industry categories with 6-10 keywords each"),
+                        tags$li("Match keywords against CVE description text (case-insensitive)"),
+                        tags$li("CVEs can map to multiple industries"),
+                        tags$li("Unmatched CVEs tagged as 'General/Cross-Industry'")
+                      )
+                    )
+                ),
+                box(title = "Data Quality Summary", width = 6, solidHeader = FALSE,
+                    uiOutput("cleansing_stats"),
+                    tags$div(class = "feature-card", style = "margin-top: 15px;",
+                      tags$h4("Step 4: Missing Value Handling"),
+                      tags$p(class = "subtitle", "How nulls and missing data are treated"),
+                      tags$ul(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 18px;",
+                        tags$li("Missing CVSS scores: set to NA (excluded from severity calculations)"),
+                        tags$li("Missing severity: labeled 'UNKNOWN'"),
+                        tags$li("Missing attack fields: labeled 'UNKNOWN' (excluded from factor analysis)"),
+                        tags$li("Missing descriptions: empty string (no industry classification)"),
+                        tags$li("Missing publish date: empty string (excluded from timeline)")
+                      )
+                    ),
+                    tags$div(class = "feature-card", style = "margin-top: 15px;",
+                      tags$h4("Step 5: Aggregation for Analysis"),
+                      tags$p(class = "subtitle", "How cleaned data is aggregated for the dashboard"),
+                      tags$ul(style = "color: #e2e8f0; font-size: 0.85rem; padding-left: 18px;",
+                        tags$li("Severity distribution: count CVEs per severity level"),
+                        tags$li("Industry counts: explode multi-industry CVEs, count per sector"),
+                        tags$li("Industry severity: mean CVSS per industry (scored CVEs only)"),
+                        tags$li("Country counts: explode multi-country CVEs, count per country"),
+                        tags$li("Feature analysis: group by CVSS component, compute mean scores"),
+                        tags$li("Timeline: count CVEs per publish date")
+                      )
+                    )
+                )
+              ),
+              fluidRow(
+                box(title = "Cleaned Data Preview (First 20 Records)", width = 12, solidHeader = FALSE,
+                    p(style = "color: #94a3b8; font-size: 0.82rem; margin-bottom: 10px;",
+                      "The processed data frame after all cleansing steps. Compare with the raw data above to see the transformation."),
+                    DT::dataTableOutput("cleaned_data_table")
+                )
+              )
+      ),
+
       tabItem(tabName = "industry",
               h3(class = "section-title", "Industry & Sector Impact"),
               fluidRow(
@@ -192,17 +324,20 @@ ui <- dashboardPage(
 
 server <- function(input, output, session) {
 
+  fetch_log <- reactiveVal(character(0))
+
   rv <- reactiveValues(
     vulns = NULL,
     analysis = NULL,
     df = NULL,
     status = "Click 'Load NVD Data' to begin",
-    report_ready = file.exists("cyberthreat_analysis.html") || file.exists("www/cyberthreat_analysis.html")
+    report_ready = file.exists("cyberthreat_analysis.html") || file.exists("www/cyberthreat_analysis.html"),
+    raw_sample = NULL
   )
 
   observeEvent(input$fetch_btn, {
     rv$status <- "Fetching data from NVD..."
-    shinyjs_disable <- function() {}
+    fetch_log(character(0))
 
     withProgress(message = "Fetching NVD data...", value = 0, {
       progress_cb <- function(current, total) {
@@ -211,7 +346,7 @@ server <- function(input, output, session) {
       }
 
       tryCatch({
-        vulns <- fetch_nvd_data(progress_callback = progress_cb)
+        vulns <- fetch_nvd_data(progress_callback = progress_cb, fetch_log = fetch_log)
 
         if (length(vulns) == 0) {
           rv$status <- "Error: Could not retrieve data from NVD."
@@ -220,7 +355,14 @@ server <- function(input, output, session) {
 
         setProgress(value = 0.96, detail = "Processing vulnerabilities...")
         rv$vulns <- vulns
+        rv$raw_sample <- build_raw_sample(vulns, n = 5)
         rv$df <- process_vulnerabilities(vulns)
+
+        fetch_log(c(isolate(fetch_log()),
+          paste0("[", format(Sys.time(), "%H:%M:%S"), "] Processing: ", nrow(rv$df), " records cleaned"),
+          paste0("[", format(Sys.time(), "%H:%M:%S"), "] CVSS scored: ", sum(!is.na(rv$df$cvss_score)), " of ", nrow(rv$df)),
+          paste0("[", format(Sys.time(), "%H:%M:%S"), "] Missing scores: ", sum(is.na(rv$df$cvss_score)), " records")
+        ))
 
         setProgress(value = 0.98, detail = "Building analysis...")
         rv$analysis <- build_analysis(rv$df)
@@ -229,10 +371,17 @@ server <- function(input, output, session) {
         if (!dir.exists("data")) dir.create("data")
         writeLines(analysis_json, "data/analysis.json")
 
+        fetch_log(c(isolate(fetch_log()),
+          paste0("[", format(Sys.time(), "%H:%M:%S"), "] Analysis complete, saved to data/analysis.json")
+        ))
+
         rv$status <- paste0("Analysis complete - ", nrow(rv$df), " CVEs analyzed")
         setProgress(value = 1, detail = "Done!")
       }, error = function(e) {
         rv$status <- paste0("Error: ", e$message)
+        fetch_log(c(isolate(fetch_log()),
+          paste0("[", format(Sys.time(), "%H:%M:%S"), "] ERROR: ", e$message)
+        ))
       })
     })
   })
@@ -457,6 +606,90 @@ server <- function(input, output, session) {
                                           "$(this.api().table().container()).css({'background-color': '#111827'});",
                                           "}")
                   ))
+  })
+
+  output$fetch_log_display <- renderUI({
+    log_lines <- fetch_log()
+    if (length(log_lines) == 0) {
+      return(tags$p(style = "color: #475569; font-style: italic; font-size: 0.85rem;",
+                    "No fetch activity yet. Click 'Load NVD Data' to begin."))
+    }
+    tags$div(
+      lapply(log_lines, function(line) {
+        color <- if (grepl("ERROR", line)) "#ef4444"
+                 else if (grepl("complete|Complete|saved", line)) "#22c55e"
+                 else if (grepl("Request #|Starting", line)) "#06b6d4"
+                 else "#94a3b8"
+        tags$p(style = paste0("margin: 2px 0; font-family: monospace; font-size: 0.8rem; color: ", color, ";"), line)
+      })
+    )
+  })
+
+  output$raw_sample_table <- DT::renderDataTable({
+    req(rv$raw_sample)
+    DT::datatable(rv$raw_sample, rownames = FALSE,
+                  options = list(pageLength = 5, dom = 't', scrollX = TRUE,
+                                 initComplete = DT::JS("function(settings, json) {",
+                                   "$(this.api().table().container()).css({'background-color': '#111827'});",
+                                   "}")),
+                  colnames = c("CVE ID", "Published", "Last Modified", "Source",
+                               "Desc Length", "CVSS v3.1", "CVSS v3.0", "CVSS v2", "CPE Matches", "Description Preview"))
+  })
+
+  output$raw_json_preview <- renderPrint({
+    req(rv$vulns)
+    jsonlite::toJSON(rv$vulns[[1]], auto_unbox = TRUE, pretty = TRUE)
+  })
+
+  output$cleansing_stats <- renderUI({
+    req(rv$df)
+    df <- rv$df
+    total <- nrow(df)
+    scored <- sum(!is.na(df$cvss_score))
+    missing_score <- sum(is.na(df$cvss_score))
+    has_vendor <- sum(df$vendors != "")
+    no_vendor <- sum(df$vendors == "")
+    has_desc <- sum(nchar(df$description) > 0)
+    unknown_sev <- sum(df$severity == "UNKNOWN")
+    multi_industry <- sum(grepl(";", df$industries))
+
+    make_stat_row <- function(label, value, total_val, color = "#06b6d4") {
+      pct <- round(value / total_val * 100, 1)
+      tags$div(style = "display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #1e293b;",
+        tags$span(style = "color: #94a3b8; font-size: 0.85rem;", label),
+        tags$span(style = paste0("color: ", color, "; font-weight: 600; font-size: 0.9rem;"),
+                  paste0(format(value, big.mark = ","), " (", pct, "%)"))
+      )
+    }
+
+    tags$div(class = "feature-card",
+      tags$h4("Data Quality Metrics"),
+      tags$p(class = "subtitle", paste0("Based on ", format(total, big.mark = ","), " processed records")),
+      make_stat_row("Records with CVSS score", scored, total, "#22c55e"),
+      make_stat_row("Missing CVSS scores", missing_score, total, "#f97316"),
+      make_stat_row("Records with vendor info", has_vendor, total, "#22c55e"),
+      make_stat_row("Missing vendor info", no_vendor, total, "#f97316"),
+      make_stat_row("Records with descriptions", has_desc, total, "#22c55e"),
+      make_stat_row("Unknown severity level", unknown_sev, total, "#eab308"),
+      make_stat_row("Multi-industry CVEs", multi_industry, total, "#a855f7")
+    )
+  })
+
+  output$cleaned_data_table <- DT::renderDataTable({
+    req(rv$df)
+    preview <- head(rv$df, 20)
+    display_cols <- c("cve_id", "published", "severity", "cvss_score",
+                      "attack_vector", "attack_complexity", "privileges_required",
+                      "vendors", "countries", "industries")
+    display <- preview[, display_cols]
+    colnames(display) <- c("CVE ID", "Published", "Severity", "CVSS",
+                           "Attack Vector", "Complexity", "Privileges",
+                           "Vendors", "Countries", "Industries")
+    DT::datatable(display, rownames = FALSE,
+                  options = list(pageLength = 10, dom = 'tip', scrollX = TRUE,
+                                 initComplete = DT::JS("function(settings, json) {",
+                                   "$(this.api().table().container()).css({'background-color': '#111827'});",
+                                   "}")))
   })
 
   output$report_frame <- renderUI({

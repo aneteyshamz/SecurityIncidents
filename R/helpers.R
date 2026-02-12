@@ -85,7 +85,7 @@ paginate_nvd <- function(params, max_records = 6000, progress_callback = NULL) {
   return(all_vulns)
 }
 
-fetch_nvd_data <- function(progress_callback = NULL) {
+fetch_nvd_data <- function(progress_callback = NULL, fetch_log = NULL) {
   candidates <- list(
     list(start_key = "lastModStartDate", end_key = "lastModEndDate",
          sd = "2025-03-01T00:00:00.000", ed = "2025-04-03T23:59:59.999"),
@@ -99,7 +99,19 @@ fetch_nvd_data <- function(progress_callback = NULL) {
 
   all_vulns <- list()
 
-  for (candidate in candidates) {
+  log_entry <- function(msg) {
+    if (!is.null(fetch_log)) {
+      current <- isolate(fetch_log())
+      fetch_log(c(current, paste0("[", format(Sys.time(), "%H:%M:%S"), "] ", msg)))
+    }
+  }
+
+  log_entry("Starting NVD API data fetch")
+  log_entry(paste0("API Endpoint: ", NVD_API_URL))
+  log_entry(paste0("Attempting ", length(candidates), " date ranges"))
+
+  for (i in seq_along(candidates)) {
+    candidate <- candidates[[i]]
     params <- list(
       resultsPerPage = 2000,
       startIndex = 0
@@ -107,19 +119,66 @@ fetch_nvd_data <- function(progress_callback = NULL) {
     params[[candidate$start_key]] <- candidate$sd
     params[[candidate$end_key]] <- candidate$ed
 
+    log_entry(paste0("Request #", i, ": ", candidate$start_key, "=", candidate$sd,
+                     " to ", candidate$end_key, "=", candidate$ed))
+
     tryCatch({
       vulns <- paginate_nvd(params, max_records = 6000 - length(all_vulns),
                             progress_callback = progress_callback)
+      log_entry(paste0("  Response: ", length(vulns), " CVEs returned"))
       if (length(vulns) > 0) {
         all_vulns <- c(all_vulns, vulns)
-        if (length(all_vulns) >= 2000) break
+        log_entry(paste0("  Running total: ", length(all_vulns), " CVEs"))
+        if (length(all_vulns) >= 2000) {
+          log_entry("  Reached 2000 CVE target, stopping fetch")
+          break
+        }
       }
     }, error = function(e) {
+      log_entry(paste0("  Error: ", e$message))
       Sys.sleep(6.5)
     })
   }
 
+  log_entry(paste0("Fetch complete: ", length(all_vulns), " total CVEs retrieved"))
   return(all_vulns)
+}
+
+build_raw_sample <- function(vulns, n = 5) {
+  if (length(vulns) == 0) return(data.frame())
+  sample_items <- vulns[1:min(n, length(vulns))]
+  rows <- lapply(sample_items, function(item) {
+    cve <- item$cve %||% list()
+    desc <- ""
+    for (d in (cve$descriptions %||% list())) {
+      if ((d$lang %||% "") == "en") { desc <- d$value %||% ""; break }
+    }
+    metrics <- cve$metrics %||% list()
+    has_v31 <- !is.null(metrics$cvssMetricV31)
+    has_v30 <- !is.null(metrics$cvssMetricV30)
+    has_v2 <- !is.null(metrics$cvssMetricV2)
+    configs <- cve$configurations %||% list()
+    cpe_count <- 0
+    for (cfg in configs) {
+      for (nd in (cfg$nodes %||% list())) {
+        cpe_count <- cpe_count + length(nd$cpeMatch %||% list())
+      }
+    }
+    data.frame(
+      cve_id = cve$id %||% "N/A",
+      published = substr(cve$published %||% "", 1, 10),
+      last_modified = substr(cve$lastModified %||% "", 1, 10),
+      source = cve$sourceIdentifier %||% "N/A",
+      description_length = nchar(desc),
+      has_cvss_v31 = has_v31,
+      has_cvss_v30 = has_v30,
+      has_cvss_v2 = has_v2,
+      cpe_matches = cpe_count,
+      description_preview = substr(desc, 1, 120),
+      stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, rows)
 }
 
 classify_industry <- function(description) {
