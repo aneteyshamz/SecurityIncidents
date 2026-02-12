@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyberthreat Analysis Dashboard</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body>
+    <div class="header">
+        <h1>Cyberthreat Analysis Dashboard</h1>
+        <p>Live vulnerability data from the NIST National Vulnerability Database (NVD)</p>
+    </div>
+
+    <div class="controls">
+        <button id="fetchBtn" class="btn btn-primary" onclick="startFetch()">Load NVD Data</button>
+        <div id="progressContainer" class="progress-bar-container">
+            <div id="progressBar" class="progress-bar"></div>
+        </div>
+        <span id="statusText" class="status-text">Click "Load NVD Data" to begin analysis</span>
+    </div>
+
+    <div id="loadingScreen" class="loading-screen" style="display:none;">
+        <div class="spinner"></div>
+        <h2>Fetching vulnerability data from NVD...</h2>
+        <p>This may take 1-2 minutes as we retrieve and analyze thousands of recent CVE records from the National Vulnerability Database.</p>
+    </div>
+
+    <div id="dashboard" class="dashboard">
+        <div id="summaryCards" class="summary-cards"></div>
+
+        <h2 class="section-title">Threat Landscape Overview</h2>
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Severity Distribution</h3>
+                <p class="subtitle">Breakdown of CVEs by CVSS severity rating</p>
+                <div id="severityChart"></div>
+            </div>
+            <div class="chart-card">
+                <h3>Vulnerability Timeline</h3>
+                <p class="subtitle">CVEs published over time (last 120 days)</p>
+                <div id="timelineChart"></div>
+            </div>
+        </div>
+
+        <h2 class="section-title">Industry & Geographic Impact</h2>
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Affected Industries</h3>
+                <p class="subtitle">CVE counts classified by industry keywords</p>
+                <div id="industryChart"></div>
+            </div>
+            <div class="chart-card">
+                <h3>Average Severity by Industry</h3>
+                <p class="subtitle">Mean CVSS score per industry sector</p>
+                <div id="industrySeverityChart"></div>
+            </div>
+        </div>
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Vendor Country of Origin</h3>
+                <p class="subtitle">CVEs by vendor headquarters country</p>
+                <div id="countryChart"></div>
+            </div>
+            <div class="chart-card">
+                <h3>Top Affected Vendors</h3>
+                <p class="subtitle">Vendors with the most CVEs</p>
+                <div id="vendorChart"></div>
+            </div>
+        </div>
+
+        <h2 class="section-title">Severity Factor Analysis</h2>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 1rem;">
+            These charts show how each CVSS attack feature correlates with average severity score. Higher bars indicate features that drive more severe vulnerabilities.
+        </p>
+        <div class="severity-features-grid" id="featureCards"></div>
+
+        <h2 class="section-title">Top Critical Vulnerabilities</h2>
+        <div class="chart-card" style="margin-bottom:2rem;">
+            <table class="cve-table">
+                <thead>
+                    <tr>
+                        <th>CVE ID</th>
+                        <th>Score</th>
+                        <th>Severity</th>
+                        <th>Attack Vector</th>
+                        <th>Published</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody id="cveTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const plotLayout = {
+            paper_bgcolor: 'rgba(0,0,0,0)',
+            plot_bgcolor: 'rgba(0,0,0,0)',
+            font: { color: '#94a3b8', family: 'Inter', size: 12 },
+            margin: { l: 50, r: 20, t: 10, b: 50 },
+            xaxis: { gridcolor: '#1e293b', zerolinecolor: '#1e293b' },
+            yaxis: { gridcolor: '#1e293b', zerolinecolor: '#1e293b' },
+        };
+
+        const plotConfig = { displayModeBar: false, responsive: true };
+
+        let pollTimer = null;
+
+        function startFetch() {
+            fetch('/api/fetch').then(r => r.json()).then(d => {
+                if (d.status === 'started' || d.status === 'already_fetching') {
+                    document.getElementById('fetchBtn').disabled = true;
+                    document.getElementById('loadingScreen').style.display = 'flex';
+                    document.getElementById('dashboard').style.display = 'none';
+                    document.getElementById('progressContainer').style.display = 'block';
+                    pollTimer = setInterval(checkStatus, 3000);
+                }
+            });
+        }
+
+        function checkStatus() {
+            fetch('/api/status').then(r => r.json()).then(d => {
+                document.getElementById('progressBar').style.width = d.progress + '%';
+                document.getElementById('statusText').textContent =
+                    `Loading... ${d.total_loaded} CVEs fetched (${d.progress}%)`;
+
+                if (!d.is_fetching && d.has_data) {
+                    clearInterval(pollTimer);
+                    document.getElementById('statusText').textContent =
+                        `${d.total_loaded} CVEs loaded. Analyzing...`;
+                    loadAnalysis();
+                } else if (!d.is_fetching && d.error) {
+                    clearInterval(pollTimer);
+                    document.getElementById('statusText').textContent = 'Error: ' + d.error;
+                    document.getElementById('fetchBtn').disabled = false;
+                    document.getElementById('loadingScreen').style.display = 'none';
+                }
+            });
+        }
+
+        function loadAnalysis() {
+            fetch('/api/analysis').then(r => r.json()).then(data => {
+                if (data.error) {
+                    document.getElementById('statusText').textContent = data.error;
+                    return;
+                }
+                document.getElementById('loadingScreen').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+                document.getElementById('fetchBtn').disabled = false;
+                document.getElementById('statusText').textContent =
+                    `Analysis complete - ${data.summary.total_cves} CVEs analyzed`;
+                renderDashboard(data);
+            });
+        }
+
+        function renderDashboard(data) {
+            renderSummary(data.summary);
+            renderSeverityChart(data.severity_distribution);
+            renderTimeline(data.timeline);
+            renderIndustryChart(data.industry_counts);
+            renderIndustrySeverity(data.industry_avg_severity);
+            renderCountryChart(data.country_counts);
+            renderVendorChart(data.top_vendors);
+            renderFeatureCards(data);
+            renderCVETable(data.top_critical_cves);
+        }
+
+        function renderSummary(s) {
+            document.getElementById('summaryCards').innerHTML = `
+                <div class="summary-card"><div class="value value-blue">${s.total_cves.toLocaleString()}</div><div class="label">Total CVEs</div></div>
+                <div class="summary-card"><div class="value value-red">${s.critical_count.toLocaleString()}</div><div class="label">Critical</div></div>
+                <div class="summary-card"><div class="value value-orange">${s.high_count.toLocaleString()}</div><div class="label">High Severity</div></div>
+                <div class="summary-card"><div class="value value-yellow">${s.avg_cvss}</div><div class="label">Avg CVSS Score</div></div>
+                <div class="summary-card"><div class="value value-purple">${s.kev_count}</div><div class="label">Known Exploited</div></div>
+                <div class="summary-card"><div class="value value-green">${s.scored_cves.toLocaleString()}</div><div class="label">CVSS Scored</div></div>
+            `;
+        }
+
+        function renderSeverityChart(dist) {
+            const order = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+            const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#475569'];
+            const labels = []; const values = []; const clrs = [];
+            order.forEach((s, i) => {
+                if (dist[s]) { labels.push(s); values.push(dist[s]); clrs.push(colors[i]); }
+            });
+            Plotly.newPlot('severityChart', [{
+                type: 'pie', labels, values,
+                marker: { colors: clrs },
+                textinfo: 'label+percent', textfont: { color: '#e2e8f0', size: 13 },
+                hole: 0.45
+            }], { ...plotLayout, margin: { l: 20, r: 20, t: 10, b: 10 }, height: 320, showlegend: false }, plotConfig);
+        }
+
+        function renderTimeline(timeline) {
+            const dates = Object.keys(timeline).sort();
+            const counts = dates.map(d => timeline[d]);
+            Plotly.newPlot('timelineChart', [{
+                x: dates, y: counts, type: 'scatter', mode: 'lines',
+                fill: 'tozeroy', fillcolor: 'rgba(59,130,246,0.15)',
+                line: { color: '#3b82f6', width: 2 }
+            }], { ...plotLayout, height: 320 }, plotConfig);
+        }
+
+        function renderIndustryChart(counts) {
+            const labels = Object.keys(counts);
+            const values = Object.values(counts);
+            Plotly.newPlot('industryChart', [{
+                y: labels.reverse(), x: values.reverse(), type: 'bar', orientation: 'h',
+                marker: { color: '#06b6d4' }
+            }], { ...plotLayout, height: 380, margin: { l: 160, r: 20, t: 10, b: 40 } }, plotConfig);
+        }
+
+        function renderIndustrySeverity(avgSev) {
+            const labels = Object.keys(avgSev);
+            const values = Object.values(avgSev);
+            const colors = values.map(v => v >= 8 ? '#ef4444' : v >= 6.5 ? '#f97316' : v >= 4 ? '#eab308' : '#22c55e');
+            Plotly.newPlot('industrySeverityChart', [{
+                y: labels.reverse(), x: values.reverse(), type: 'bar', orientation: 'h',
+                marker: { color: colors.reverse() }
+            }], { ...plotLayout, height: 380, margin: { l: 160, r: 20, t: 10, b: 40 },
+                xaxis: { ...plotLayout.xaxis, range: [0, 10], title: 'Avg CVSS Score' }
+            }, plotConfig);
+        }
+
+        function renderCountryChart(counts) {
+            const labels = Object.keys(counts).slice(0, 10);
+            const values = labels.map(l => counts[l]);
+            const colors = ['#3b82f6','#06b6d4','#a855f7','#f97316','#22c55e','#ef4444','#eab308','#ec4899','#8b5cf6','#14b8a6'];
+            Plotly.newPlot('countryChart', [{
+                type: 'pie', labels, values,
+                marker: { colors },
+                textinfo: 'label+percent', textfont: { color: '#e2e8f0', size: 11 },
+                hole: 0.4
+            }], { ...plotLayout, height: 350, margin: { l: 10, r: 10, t: 10, b: 10 }, showlegend: false }, plotConfig);
+        }
+
+        function renderVendorChart(vendors) {
+            const labels = Object.keys(vendors);
+            const values = Object.values(vendors);
+            Plotly.newPlot('vendorChart', [{
+                y: labels.reverse(), x: values.reverse(), type: 'bar', orientation: 'h',
+                marker: { color: '#a855f7' }
+            }], { ...plotLayout, height: 350, margin: { l: 140, r: 20, t: 10, b: 40 } }, plotConfig);
+        }
+
+        function renderFeatureCards(data) {
+            const features = [
+                { title: 'Attack Vector', data: data.attack_vector_impact, color: '#ef4444', desc: 'How the vulnerability is exploited' },
+                { title: 'Attack Complexity', data: data.attack_complexity_impact, color: '#f97316', desc: 'Difficulty level to exploit' },
+                { title: 'Privileges Required', data: data.privileges_required_impact, color: '#eab308', desc: 'Access level needed' },
+                { title: 'User Interaction', data: data.user_interaction_impact, color: '#22c55e', desc: 'Whether victim participation is needed' },
+                { title: 'Confidentiality Impact', data: data.confidentiality_impact, color: '#3b82f6', desc: 'Data exposure risk' },
+                { title: 'Integrity Impact', data: data.integrity_impact, color: '#a855f7', desc: 'Data modification risk' },
+                { title: 'Availability Impact', data: data.availability_impact, color: '#06b6d4', desc: 'Service disruption risk' },
+                { title: 'Scope', data: data.scope_impact, color: '#ec4899', desc: 'Whether impact extends beyond vulnerable component' },
+            ];
+
+            let html = '';
+            features.forEach(f => {
+                if (!f.data || f.data.length === 0) return;
+                const maxScore = 10;
+                let bars = '';
+                f.data.forEach(row => {
+                    const pct = (row.avg_score / maxScore) * 100;
+                    bars += `
+                        <div class="feature-bar">
+                            <span class="label">${row.feature}</span>
+                            <div class="bar-wrap">
+                                <div class="bar" style="width:${pct}%;background:${f.color};">
+                                    <span class="bar-text">${row.avg_score}</span>
+                                </div>
+                            </div>
+                            <span class="count">n=${row.count}</span>
+                        </div>`;
+                });
+                html += `<div class="feature-card"><h3>${f.title}</h3><p class="subtitle" style="color:var(--text-secondary);font-size:0.78rem;margin-bottom:0.75rem;">${f.desc}</p>${bars}</div>`;
+            });
+            document.getElementById('featureCards').innerHTML = html;
+        }
+
+        function renderCVETable(cves) {
+            let html = '';
+            cves.forEach(c => {
+                const badge = c.severity === 'CRITICAL' ? 'badge-critical' : 'badge-high';
+                html += `<tr>
+                    <td><a href="https://nvd.nist.gov/vuln/detail/${c.cve_id}" target="_blank" style="color:var(--accent-blue);text-decoration:none;">${c.cve_id}</a></td>
+                    <td><strong>${c.cvss_score}</strong></td>
+                    <td><span class="badge ${badge}">${c.severity}</span></td>
+                    <td>${c.attack_vector || '-'}</td>
+                    <td>${c.published || '-'}</td>
+                    <td style="max-width:350px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.description || '-'}</td>
+                </tr>`;
+            });
+            document.getElementById('cveTableBody').innerHTML = html;
+        }
+    </script>
+</body>
+</html>
