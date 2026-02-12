@@ -47,7 +47,7 @@ plot_ly_layout <- function(p) {
     xaxis = list(gridcolor = "#1e293b", zerolinecolor = "#1e293b"),
     yaxis = list(gridcolor = "#1e293b", zerolinecolor = "#1e293b"),
     margin = list(l = 50, r = 20, t = 30, b = 50)
-  ) %>% config(displayModeBar = FALSE)
+  ) %>% plotly::config(displayModeBar = FALSE)
 }
 
 make_feature_plot <- function(feat_df, title, subtitle_text, bar_color) {
@@ -74,7 +74,7 @@ make_feature_plot <- function(feat_df, title, subtitle_text, bar_color) {
                    title = "Avg CVSS Score"),
       yaxis = list(gridcolor = "#1e293b", title = ""),
       margin = list(l = 140, r = 20, t = 60, b = 40)
-    ) %>% config(displayModeBar = FALSE)
+    ) %>% plotly::config(displayModeBar = FALSE)
 
   return(p)
 }
@@ -305,7 +305,7 @@ server <- function(input, output, session) {
       layout(paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
              font = list(color = "#94a3b8"), showlegend = FALSE,
              margin = list(l = 20, r = 20, t = 10, b = 10)) %>%
-      config(displayModeBar = FALSE)
+      plotly::config(displayModeBar = FALSE)
   })
 
   output$timeline_chart <- renderPlotly({
@@ -368,7 +368,7 @@ server <- function(input, output, session) {
       layout(paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
              font = list(color = "#94a3b8"), showlegend = FALSE,
              margin = list(l = 10, r = 10, t = 10, b = 10)) %>%
-      config(displayModeBar = FALSE)
+      plotly::config(displayModeBar = FALSE)
   })
 
   output$vendor_chart <- renderPlotly({
