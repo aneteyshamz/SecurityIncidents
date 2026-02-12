@@ -24,11 +24,13 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 
 ## Tabs
 1. Dashboard - Overview with info boxes, severity distribution pie, timeline
-2. Industry Impact - CVE counts and avg severity by industry
-3. Geographic Impact - Vendor country of origin, top vendors
-4. Severity Factors - 8 CVSS feature impact charts (attack vector, complexity, etc.)
-5. Critical CVEs - DataTable of top critical vulnerabilities with NVD links
-6. R Markdown Report - Rendered HTML report in iframe
+2. Data Capture - API configuration, fetch activity log, raw sample data, JSON structure preview
+3. Data Cleansing - Processing pipeline steps, data quality metrics, cleaned data preview
+4. Industry Impact - CVE counts and avg severity by industry
+5. Geographic Impact - Vendor country of origin, top vendors
+6. Severity Factors - 8 CVSS feature impact charts (attack vector, complexity, etc.)
+7. Critical CVEs - DataTable of top critical vulnerabilities with NVD links
+8. R Markdown Report - Rendered HTML report in iframe
 
 ## Running
 - Workflow "Start application" runs `Rscript app.R` on port 5000
@@ -42,6 +44,9 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - CSS embedded via includeCSS("www/style.css") to avoid Shiny static file serving issues
 
 ## Recent Changes
+- Feb 12, 2026: Added Data Capture tab with API config, fetch log, raw sample table, JSON preview
+- Feb 12, 2026: Added Data Cleansing tab with pipeline steps, quality metrics, cleaned data preview
+- Feb 12, 2026: Added fetch logging to helpers.R via reactive fetch_log parameter
 - Feb 12, 2026: Fixed CSS loading by switching to includeCSS for dark theme
 - Feb 12, 2026: Converted entire project from Python Flask to R Shiny
 - Feb 12, 2026: Built R Shiny dashboard with shinydashboard, plotly, DT
