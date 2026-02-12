@@ -1,5 +1,10 @@
 { pkgs }: {
 	deps = [
+   pkgs.rPackages.openssl
+   pkgs.rPackages.curl
+   pkgs.pkg-config
+   pkgs.openssl
+   pkgs.curl
    pkgs.rPackages.htmltools
    pkgs.rPackages.DT
    pkgs.rPackages.shiny

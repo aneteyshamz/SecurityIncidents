@@ -1,32 +1,49 @@
 # Cyberthreat Analysis Dashboard
 
 ## Overview
-An interactive web dashboard that fetches live vulnerability data from the NIST National Vulnerability Database (NVD) API 2.0 and performs comprehensive analysis of cyberthreats, their severity factors, affected industries, and geographic origins. Includes an R Markdown report for formal documentation.
+An interactive R Shiny web dashboard that fetches live vulnerability data from the NIST National Vulnerability Database (NVD) API 2.0 and performs comprehensive analysis of cyberthreats, their severity factors, affected industries, and geographic origins. Includes an R Markdown report for formal documentation.
 
 ## Project Architecture
-- **Backend**: Python Flask (app.py) - Handles NVD API data fetching, processing, and analysis
-- **Frontend**: HTML/CSS/JS with Plotly.js charts (templates/index.html, static/style.css)
+- **Framework**: R Shiny with shinydashboard layout
+- **Main App**: app.R - Shiny UI/server with plotly interactive charts
+- **Helpers**: R/helpers.R - NVD API fetching, data processing, analysis functions
+- **Styling**: www/style.css - Dark cybersecurity theme (loaded via includeCSS)
 - **R Markdown Report**: cyberthreat_analysis.Rmd - Formal analysis report with ggplot2 visualizations
 - **Data Source**: NVD API 2.0 (https://services.nvd.nist.gov/rest/json/cves/2.0)
 - **Cached Data**: data/analysis.json - Saved analysis results used by R Markdown
 
 ## Key Features
-- Fetches recent CVEs from NVD API using lastModStartDate/lastModEndDate
-- Severity distribution analysis (CRITICAL/HIGH/MEDIUM/LOW)
+- Fetches recent CVEs from NVD API using lastModStartDate/lastModEndDate with rate limiting (6.5s between requests)
+- Severity distribution analysis (CRITICAL/HIGH/MEDIUM/LOW) with donut chart
 - Industry classification via keyword matching in CVE descriptions
 - Geographic mapping via vendor-to-country lookup
 - CVSS severity factor analysis (attack vector, complexity, privileges, impact metrics)
 - Top critical vulnerability listing with links to NVD
-- Interactive charts using Plotly.js (dashboard) and ggplot2 (R report)
-- R Markdown report viewable at /report
+- Interactive charts using plotly (dashboard) and ggplot2 (R report)
+- Dark cybersecurity-themed UI with Inter font
+
+## Tabs
+1. Dashboard - Overview with info boxes, severity distribution pie, timeline
+2. Industry Impact - CVE counts and avg severity by industry
+3. Geographic Impact - Vendor country of origin, top vendors
+4. Severity Factors - 8 CVSS feature impact charts (attack vector, complexity, etc.)
+5. Critical CVEs - DataTable of top critical vulnerabilities with NVD links
+6. R Markdown Report - Rendered HTML report in iframe
 
 ## Running
-- Workflow "Start application" runs `python app.py` on port 5000
+- Workflow "Start application" runs `Rscript app.R` on port 5000
 - User clicks "Load NVD Data" button to fetch and analyze data
-- R Markdown report available at /report route
-- To re-render R Markdown: `R -e "rmarkdown::render('cyberthreat_analysis.Rmd')"`
+- R Markdown report rendered via "Render R Report" button, output to www/cyberthreat_analysis.html
+
+## Technical Notes
+- R packages installed to ~/R/library; .libPaths() set in both app.R and R/helpers.R
+- System packages: rPackages.curl, rPackages.openssl, pkg-config (via nix)
+- NVD API date ranges target 2024-2025 data with multiple fallback ranges
+- CSS embedded via includeCSS("www/style.css") to avoid Shiny static file serving issues
 
 ## Recent Changes
-- Feb 12, 2026: Added R Markdown report (cyberthreat_analysis.Rmd) with ggplot2 charts
-- Feb 12, 2026: Fixed NVD API date handling to use lastModStartDate with valid date ranges
+- Feb 12, 2026: Fixed CSS loading by switching to includeCSS for dark theme
+- Feb 12, 2026: Converted entire project from Python Flask to R Shiny
+- Feb 12, 2026: Built R Shiny dashboard with shinydashboard, plotly, DT
+- Feb 12, 2026: Created R/helpers.R with NVD API fetching and data processing
 - Feb 12, 2026: Initial build of cyberthreat analysis dashboard
