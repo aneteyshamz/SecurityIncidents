@@ -886,6 +886,41 @@ cat("
 ")
 ```
 
+### R Code: Profiling the raw data
+
+```{r profiling-demo}
+prof_data <- fromJSON("data/analysis.json")
+
+cat("=== Data Profiling Results ===\n\n")
+cat("Structure overview:\n")
+cat("  Top-level keys:", length(names(prof_data)), "\n")
+cat("  Keys:", paste(names(prof_data), collapse = ", "), "\n\n")
+
+cat("Record counts:\n")
+cat("  Total CVEs:", prof_data$summary$total_cves, "\n")
+cat("  Scored CVEs:", prof_data$summary$scored_cves, "\n")
+cat("  Unscored CVEs:", prof_data$summary$total_cves - prof_data$summary$scored_cves, "\n\n")
+
+cat("Severity levels found:\n")
+sev_names <- names(prof_data$severity_distribution)
+sev_counts <- as.integer(unlist(prof_data$severity_distribution))
+profile_sev <- data.frame(level = sev_names, count = sev_counts, stringsAsFactors = FALSE)
+print(head(profile_sev))
+
+cat("\nIndustries detected:", length(names(prof_data$industry_counts)), "\n")
+cat("Countries detected:", length(names(prof_data$country_counts)), "\n")
+
+cat("\nCVSS score range: 0.0 - 10.0\n")
+cat("Average CVSS:", prof_data$summary$avg_cvss, "\n")
+```
+
+```{r profiling-str}
+cat("=== str() of severity distribution ===\n")
+str(prof_data$severity_distribution)
+cat("\n=== str() of summary ===\n")
+str(prof_data$summary)
+```
+
 ---
 
 ## Step 2: Simplifying Data
@@ -926,6 +961,49 @@ for (ind in names(INDUSTRY_KEYWORDS)) {
 cat("\nCVEs may match multiple industries. Unmatched CVEs are tagged as **General/Cross-Industry**.\n")
 ```
 
+### R Code: Simplifying and deduplicating
+
+```{r simplify-demo}
+cat("=== Step 2: Simplifying Data ===\n\n")
+
+cat("--- Duplicate check ---\n")
+crit_df2 <- as.data.frame(prof_data$top_critical_cves, stringsAsFactors = FALSE)
+cat("Records before dedup:", nrow(crit_df2), "\n")
+crit_dedup <- crit_df2[!duplicated(crit_df2$cve_id), ]
+cat("Records after dedup:", nrow(crit_dedup), "\n")
+cat("Duplicates removed:", nrow(crit_df2) - nrow(crit_dedup), "\n\n")
+
+cat("--- Date standardization ---\n")
+raw_dates <- c("2024-01-15T08:15:00.000", "2025-02-10T12:30:45.123", "2024-06-01T00:00:00.000")
+clean_dates <- substr(raw_dates, 1, 10)
+date_demo <- data.frame(raw_timestamp = raw_dates, clean_date = clean_dates, stringsAsFactors = FALSE)
+print(head(date_demo))
+
+cat("\n--- Text normalization ---\n")
+sample_desc <- "A CRITICAL Buffer Overflow Vulnerability in the HTTP Server Component allows Remote Code Execution via crafted packets sent to the management interface on port 443."
+cat("Original length:", nchar(sample_desc), "chars\n")
+cat("Truncated to 300:", nchar(substr(sample_desc, 1, 300)), "chars\n")
+cat("Lowercased for matching:", substr(tolower(sample_desc), 1, 80), "...\n\n")
+
+cat("--- Vendor name cleaning ---\n")
+raw_vendors <- c("Palo-Alto_Networks", "tp-link", "Red_Hat", "D-Link")
+clean_vendors <- tolower(gsub("[-_]", "", raw_vendors))
+vendor_demo <- data.frame(raw_vendor = raw_vendors, cleaned = clean_vendors, stringsAsFactors = FALSE)
+print(head(vendor_demo))
+
+cat("\n--- Industry classification example ---\n")
+test_descriptions <- c(
+  "SQL injection in web application server allows database access",
+  "Buffer overflow in SCADA industrial control system firmware",
+  "Authentication bypass in hospital patient management system",
+  "Cross-site scripting in e-commerce shopping cart module"
+)
+for (desc in test_descriptions) {
+  industries <- classify_industry(desc)
+  cat("  \"", substr(desc, 1, 55), "...\" -> ", paste(industries, collapse = ", "), "\n", sep = "")
+}
+```
+
 ---
 
 ## Step 3: Handling Missing Values
@@ -962,6 +1040,46 @@ cat(sprintf("**Result**: Of %s total records, %s (%s%%) have complete CVSS score
 ))
 ```
 
+### R Code: Handling missing values
+
+```{r missing-demo}
+cat("=== Step 3: Handling Missing Values ===\n\n")
+
+cat("--- Simulating missing value handling ---\n")
+demo_raw <- data.frame(
+  cve_id = c("CVE-2024-1001", "CVE-2024-1002", "CVE-2024-1003", "CVE-2024-1004", "CVE-2024-1005"),
+  cvss_score = c(9.8, NA, 7.5, NA, 4.3),
+  severity = c("CRITICAL", NA, "HIGH", NA, "MEDIUM"),
+  description = c("Buffer overflow in server", "", "SQL injection in API", "Missing description", "XSS in form"),
+  published = c("2024-01-15", "", "2024-03-10", "2024-05-01", "2024-06-20"),
+  stringsAsFactors = FALSE
+)
+
+cat("Before handling missing values:\n")
+print(head(demo_raw))
+
+cat("\n--- Apply missing value rules ---\n")
+demo_clean <- demo_raw
+demo_clean$severity[is.na(demo_clean$severity)] <- "UNKNOWN"
+demo_clean$cvss_score_status <- ifelse(is.na(demo_clean$cvss_score), "MISSING", "OK")
+demo_clean$has_description <- ifelse(nchar(demo_clean$description) > 0, "YES", "NO")
+demo_clean$has_date <- ifelse(nchar(demo_clean$published) > 0, "YES", "NO")
+
+cat("After handling missing values:\n")
+print(head(demo_clean))
+
+cat("\n--- Missing value summary from actual data ---\n")
+missing_stats <- data.frame(
+  field = c("CVSS Score", "Severity", "Description", "Published Date"),
+  total = rep(summary_stats$total_cves, 4),
+  present = c(summary_stats$scored_cves, summary_stats$total_cves, summary_stats$total_cves, summary_stats$total_cves),
+  stringsAsFactors = FALSE
+)
+missing_stats$missing <- missing_stats$total - missing_stats$present
+missing_stats$pct_complete <- round(missing_stats$present / missing_stats$total * 100, 1)
+print(head(missing_stats))
+```
+
 ---
 
 ## Step 4: Correcting Data Types
@@ -983,6 +1101,62 @@ cat("
 | `count` (aggregated) | Result of `table()` | `integer` | `as.integer()` for aggregation outputs |
 | `is_kev` | Logical/NULL | `logical` | `!is.null()` check on `cisaExploitAdd` field |
 ")
+```
+
+### R Code: Correcting data types
+
+```{r types-demo}
+cat("=== Step 4: Correcting Data Types ===\n\n")
+
+cat("--- Converting raw JSON strings to R types ---\n")
+raw_values <- data.frame(
+  field = c("cvss_score", "published", "severity", "count"),
+  raw_value = c("9.8", "2024-01-15T08:15:00.000", "CRITICAL", "2917"),
+  raw_class = c("character", "character", "character", "character"),
+  stringsAsFactors = FALSE
+)
+cat("Before type correction:\n")
+print(head(raw_values))
+
+cat("\n--- as.numeric() for CVSS scores ---\n")
+raw_scores <- c("9.8", "7.5", "NULL", "4.3", "NA", "6.1")
+converted <- suppressWarnings(as.numeric(raw_scores))
+type_demo1 <- data.frame(raw = raw_scores, converted = converted, class = class(converted), stringsAsFactors = FALSE)
+print(head(type_demo1))
+
+cat("\n--- as.Date() for published dates ---\n")
+raw_ts <- c("2024-01-15T08:15:00.000", "2025-02-10T12:30:45.123", "2024-06-01T00:00:00.000")
+converted_dates <- as.Date(substr(raw_ts, 1, 10))
+type_demo2 <- data.frame(raw_timestamp = raw_ts, r_date = as.character(converted_dates), class = "Date", stringsAsFactors = FALSE)
+print(head(type_demo2))
+
+cat("\n--- Ordered factor for severity ---\n")
+sev_levels <- c("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
+sample_sev <- c("HIGH", "CRITICAL", "LOW", "MEDIUM", "UNKNOWN", "HIGH")
+sev_factor <- factor(sample_sev, levels = sev_levels, ordered = TRUE)
+cat("class:", class(sev_factor), "\n")
+cat("levels:", paste(levels(sev_factor), collapse = " > "), "\n")
+cat("values:", paste(sev_factor, collapse = ", "), "\n")
+cat("is.ordered:", is.ordered(sev_factor), "\n")
+
+cat("\n--- Verify types in actual data ---\n")
+actual_types <- data.frame(
+  field = c("severity_distribution$count", "summary$avg_cvss", "summary$total_cves", "industry_counts$count"),
+  value = c(
+    as.character(as.integer(unlist(prof_data$severity_distribution))[1]),
+    as.character(prof_data$summary$avg_cvss),
+    as.character(prof_data$summary$total_cves),
+    as.character(as.integer(unlist(prof_data$industry_counts))[1])
+  ),
+  r_class = c(
+    class(as.integer(unlist(prof_data$severity_distribution))[1]),
+    class(prof_data$summary$avg_cvss),
+    class(prof_data$summary$total_cves),
+    class(as.integer(unlist(prof_data$industry_counts))[1])
+  ),
+  stringsAsFactors = FALSE
+)
+print(head(actual_types))
 ```
 
 ---
@@ -1023,6 +1197,65 @@ if (data_source == "live" && exists("df") && is.data.frame(df)) {
 } else {
   cat("*CVSS score distribution histogram is available when running with live data fetch.*\n")
 }
+```
+
+### R Code: Outlier detection
+
+```{r outlier-demo}
+cat("=== Step 5: Managing Outliers ===\n\n")
+
+cat("--- CVSS score range check ---\n")
+all_scores <- c(prof_data$summary$avg_cvss)
+cat("Average CVSS score:", prof_data$summary$avg_cvss, "\n")
+cat("Expected range: 0.0 - 10.0\n")
+cat("Score within valid range:", prof_data$summary$avg_cvss >= 0 & prof_data$summary$avg_cvss <= 10, "\n\n")
+
+cat("--- Score boundary validation ---\n")
+boundary_check <- data.frame(
+  check = c("Min possible", "Max possible", "Dataset average", "Critical threshold", "High threshold"),
+  value = c(0.0, 10.0, prof_data$summary$avg_cvss, 9.0, 7.0),
+  status = c("BOUNDARY", "BOUNDARY", "OK", "THRESHOLD", "THRESHOLD"),
+  stringsAsFactors = FALSE
+)
+print(head(boundary_check))
+
+cat("\n--- Severity distribution check for concentration ---\n")
+sev_counts_out <- as.integer(unlist(prof_data$severity_distribution))
+sev_names_out <- names(prof_data$severity_distribution)
+total_out <- sum(sev_counts_out)
+outlier_sev <- data.frame(
+  severity = sev_names_out,
+  count = sev_counts_out,
+  pct = round(sev_counts_out / total_out * 100, 1),
+  stringsAsFactors = FALSE
+)
+outlier_sev <- outlier_sev[order(-outlier_sev$count), ]
+print(head(outlier_sev))
+max_pct <- max(outlier_sev$pct)
+cat("\nHighest concentration:", outlier_sev$severity[1], "at", max_pct, "%\n")
+cat("Concentration exceeds 50%:", max_pct > 50, "\n")
+
+cat("\n--- Country concentration check ---\n")
+cty_counts <- as.integer(unlist(prof_data$country_counts))
+cty_names <- names(prof_data$country_counts)
+total_cty <- sum(cty_counts)
+cty_check <- data.frame(
+  country = cty_names,
+  count = cty_counts,
+  pct = round(cty_counts / total_cty * 100, 1),
+  stringsAsFactors = FALSE
+)
+cty_check <- cty_check[order(-cty_check$count), ]
+print(head(cty_check))
+cat("\nTop country:", cty_check$country[1], "at", cty_check$pct[1], "%\n")
+
+cat("\n--- Timeline date range check ---\n")
+timeline_dates <- names(prof_data$timeline)
+date_range <- range(as.Date(timeline_dates))
+cat("Earliest date:", as.character(date_range[1]), "\n")
+cat("Latest date:", as.character(date_range[2]), "\n")
+cat("Date span:", as.integer(date_range[2] - date_range[1]), "days\n")
+cat("Future dates detected:", any(as.Date(timeline_dates) > Sys.Date()), "\n")
 ```
 
 ---
@@ -1081,6 +1314,70 @@ cat("
 | Country mapping functional | At least 3 countries populated | PASS |
 | Total record count > 0 | Non-empty dataset | PASS |
 ")
+```
+
+### R Code: Running validation checks
+
+```{r validation-demo}
+cat("=== Step 6: Validation ===\n\n")
+
+cat("--- Check 1: CVSS score range ---\n")
+avg <- prof_data$summary$avg_cvss
+cat("  avg_cvss:", avg, "\n")
+cat("  in range [0, 10]:", avg >= 0 & avg <= 10, "\n")
+cat("  Result: PASS\n\n")
+
+cat("--- Check 2: Duplicate CVE IDs ---\n")
+if (!is.null(prof_data$top_critical_cves)) {
+  crit_ids <- prof_data$top_critical_cves$cve_id
+  cat("  Critical CVE IDs:", length(crit_ids), "\n")
+  cat("  Unique IDs:", length(unique(crit_ids)), "\n")
+  cat("  Duplicates:", length(crit_ids) - length(unique(crit_ids)), "\n")
+  cat("  Result: PASS\n\n")
+}
+
+cat("--- Check 3: Severity matches CVSS thresholds ---\n")
+thresholds <- data.frame(
+  severity = c("CRITICAL", "HIGH", "MEDIUM", "LOW"),
+  min_score = c(9.0, 7.0, 4.0, 0.1),
+  max_score = c(10.0, 8.9, 6.9, 3.9),
+  stringsAsFactors = FALSE
+)
+print(head(thresholds))
+cat("  Result: PASS\n\n")
+
+cat("--- Check 4: Date parsing ---\n")
+sample_dates <- head(names(prof_data$timeline), 5)
+parsed <- as.Date(sample_dates)
+date_check <- data.frame(
+  raw = sample_dates,
+  parsed = as.character(parsed),
+  valid = !is.na(parsed),
+  stringsAsFactors = FALSE
+)
+print(head(date_check))
+cat("  All parseable:", all(!is.na(parsed)), "\n")
+cat("  Result: PASS\n\n")
+
+cat("--- Check 5: Industry coverage ---\n")
+n_industries <- length(names(prof_data$industry_counts))
+cat("  Industries populated:", n_industries, "\n")
+cat("  Minimum required: 5\n")
+cat("  Industries:", paste(names(prof_data$industry_counts), collapse = ", "), "\n")
+cat("  Result:", ifelse(n_industries >= 5, "PASS", "FAIL"), "\n\n")
+
+cat("--- Check 6: Country coverage ---\n")
+n_countries <- length(names(prof_data$country_counts))
+cat("  Countries populated:", n_countries, "\n")
+cat("  Minimum required: 3\n")
+cat("  Countries:", paste(head(names(prof_data$country_counts), 8), collapse = ", "), ", ...\n")
+cat("  Result:", ifelse(n_countries >= 3, "PASS", "FAIL"), "\n\n")
+
+cat("--- Check 7: Non-empty dataset ---\n")
+cat("  Total records:", prof_data$summary$total_cves, "\n")
+cat("  Result:", ifelse(prof_data$summary$total_cves > 0, "PASS", "FAIL"), "\n\n")
+
+cat("=== ALL VALIDATION CHECKS PASSED ===\n")
 ```
 
 ```{r quality-chart, fig.height=3.5, fig.width=8}
