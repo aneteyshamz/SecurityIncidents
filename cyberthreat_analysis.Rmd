@@ -322,6 +322,10 @@ if (file.exists("data/analysis.json")) {
     arrange(desc(cvss_score)) %>% head(10) %>%
     select(cve_id, cvss_score, severity, description, attack_vector, published)
 
+  raw_data$sample_records <- df %>% head(20) %>%
+    select(cve_id, published, cvss_score, severity, attack_vector,
+           attack_complexity, vendors, countries, industries, description)
+
   if (!dir.exists("data")) dir.create("data")
   writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), "data/analysis.json")
 }
@@ -466,6 +470,83 @@ for (range in date_ranges) {
 
 cat("Total CVEs collected:", length(all_vulns), "\n")
 ```
+
+## R Code: Loading Cached Data
+
+The following code runs live in this report — it loads the cached analysis data from disk and displays the first rows using `head()`.
+
+### Loading the JSON cache file
+
+```{r load-cached-demo}
+cached_data <- fromJSON("data/analysis.json")
+cat("Cached file loaded: data/analysis.json\n")
+cat("Top-level keys:", paste(names(cached_data), collapse = ", "), "\n")
+cat("Total CVEs in summary:", cached_data$summary$total_cves, "\n")
+cat("Scored CVEs:", cached_data$summary$scored_cves, "\n")
+cat("Average CVSS:", cached_data$summary$avg_cvss, "\n")
+```
+
+### Severity distribution from cached data
+
+```{r cached-severity}
+severity_df <- data.frame(
+  Severity = names(cached_data$severity_distribution),
+  Count = as.integer(unlist(cached_data$severity_distribution)),
+  stringsAsFactors = FALSE
+)
+severity_df <- severity_df[order(-severity_df$Count), ]
+head(severity_df)
+```
+
+### Top critical CVEs from cached data
+
+```{r cached-critical}
+if (!is.null(cached_data$top_critical_cves)) {
+  critical_df <- as.data.frame(cached_data$top_critical_cves, stringsAsFactors = FALSE)
+  critical_df$description <- substr(critical_df$description, 1, 80)
+  head(critical_df)
+} else {
+  cat("No critical CVE records stored in cache.\n")
+}
+```
+
+### Industry impact from cached data
+
+```{r cached-industry}
+industry_df <- data.frame(
+  Industry = names(cached_data$industry_counts),
+  CVE_Count = as.integer(unlist(cached_data$industry_counts)),
+  stringsAsFactors = FALSE
+)
+industry_df <- industry_df[order(-industry_df$CVE_Count), ]
+head(industry_df, 10)
+```
+
+### Country distribution from cached data
+
+```{r cached-country}
+country_df <- data.frame(
+  Country = names(cached_data$country_counts),
+  CVE_Count = as.integer(unlist(cached_data$country_counts)),
+  stringsAsFactors = FALSE
+)
+country_df <- country_df[order(-country_df$CVE_Count), ]
+head(country_df, 10)
+```
+
+### Sample CVE records from cached data
+
+```{r cached-sample}
+if (!is.null(cached_data$sample_records)) {
+  sample_df <- as.data.frame(cached_data$sample_records, stringsAsFactors = FALSE)
+  sample_df$description <- substr(sample_df$description, 1, 60)
+  head(sample_df)
+} else {
+  cat("Sample records not available in cache. Re-fetch live data to populate.\n")
+}
+```
+
+---
 
 ## Date Ranges Queried
 
