@@ -429,8 +429,7 @@ if (data_source == "live" && length(fetch_log) > 0) {
 
 Each CVE record returned by the NVD API has the following nested JSON structure. The key fields extracted for analysis are highlighted below.
 
-```{r raw-structure, results='asis'}
-cat('```json
+```json
 {
   "cve": {
     "id": "CVE-2024-XXXXX",
@@ -465,8 +464,6 @@ cat('```json
     }]
   }
 }
-```
-')
 ```
 
 **Key fields extracted**: `id`, `published`, `descriptions[].value`, `metrics.cvssMetricV31[].cvssData.*` (10 CVSS fields), `configurations[].nodes[].cpeMatch[].criteria` (for vendor extraction), and `sourceIdentifier` (fallback vendor).
