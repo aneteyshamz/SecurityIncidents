@@ -1,5 +1,6 @@
 { pkgs }: {
 	deps = [
+   pkgs.zip
    pkgs.rPackages.openssl
    pkgs.rPackages.curl
    pkgs.pkg-config

@@ -3,7 +3,7 @@ run = "R -s -f main.r"
 entrypoint = "main.r"
 
 hidden = [".Rprofile", "Rconfig.json", "Rconfig.lock.json"]
-modules = ["python-3.11"]
+modules = ["python-3.11", "r"]
 
 [env]
 R_LIBS_USER = "$REPL_HOME/.config/R"
