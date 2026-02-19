@@ -471,6 +471,178 @@ for (range in date_ranges) {
 cat("Total CVEs collected:", length(all_vulns), "\n")
 ```
 
+## R Code: Parsing Live API Response into a Dataframe
+
+After fetching raw JSON from the NVD API, each CVE record must be parsed and transformed into a structured R dataframe. The code below shows this process — extracting nested fields, computing CVSS metrics, and building the analysis-ready dataframe with `head()` output at each stage.
+
+### Step 1: Parse a single raw CVE record
+
+This function extracts all required fields from one raw CVE JSON object and returns a single-row dataframe:
+
+```{r parse-single-cve, eval=FALSE, echo=TRUE}
+parse_cve_record <- function(item) {
+  cve <- item$cve
+
+  cve_id    <- cve$id
+  published <- substr(cve$published, 1, 10)
+
+  desc <- ""
+  for (d in cve$descriptions) {
+    if (d$lang == "en") { desc <- substr(d$value, 1, 300); break }
+  }
+
+  cvss_score <- NA_real_
+  severity   <- "UNKNOWN"
+  attack_vec <- "UNKNOWN"
+  attack_cx  <- "UNKNOWN"
+  priv_req   <- "UNKNOWN"
+  user_int   <- "UNKNOWN"
+  conf_imp   <- "UNKNOWN"
+  intg_imp   <- "UNKNOWN"
+  avail_imp  <- "UNKNOWN"
+  scope_val  <- "UNKNOWN"
+
+  for (ver in c("cvssMetricV31", "cvssMetricV30")) {
+    metrics <- cve$metrics[[ver]]
+    if (!is.null(metrics) && length(metrics) > 0) {
+      cd <- metrics[[1]]$cvssData
+      cvss_score <- cd$baseScore
+      severity   <- cd$baseSeverity
+      attack_vec <- cd$attackVector
+      attack_cx  <- cd$attackComplexity
+      priv_req   <- cd$privilegesRequired
+      user_int   <- cd$userInteraction
+      conf_imp   <- cd$confidentialityImpact
+      intg_imp   <- cd$integrityImpact
+      avail_imp  <- cd$availabilityImpact
+      scope_val  <- cd$scope
+      break
+    }
+  }
+
+  data.frame(
+    cve_id = cve_id, published = published, cvss_score = cvss_score,
+    severity = severity, attack_vector = attack_vec,
+    attack_complexity = attack_cx, privileges_required = priv_req,
+    user_interaction = user_int, confidentiality_impact = conf_imp,
+    integrity_impact = intg_imp, availability_impact = avail_imp,
+    scope = scope_val, description = desc,
+    stringsAsFactors = FALSE
+  )
+}
+```
+
+### Step 2: Build full dataframe from all API records
+
+Apply the parser to every record and combine into one dataframe:
+
+```{r build-dataframe, eval=FALSE, echo=TRUE}
+records <- lapply(all_vulns, parse_cve_record)
+df <- do.call(rbind, records)
+
+cat("Dataframe dimensions:", nrow(df), "rows x", ncol(df), "columns\n")
+cat("Column names:", paste(names(df), collapse = ", "), "\n")
+
+head(df)
+```
+
+### Step 3: Enrich with vendor, country, and industry
+
+```{r enrich-dataframe, eval=FALSE, echo=TRUE}
+df$vendors    <- sapply(all_vulns, function(item) {
+  paste(get_vendor_from_cve(item$cve), collapse = "; ")
+})
+df$countries  <- sapply(all_vulns, function(item) {
+  vendors <- get_vendor_from_cve(item$cve)
+  paste(get_country_from_vendors(vendors), collapse = "; ")
+})
+df$industries <- sapply(df$description, function(desc) {
+  paste(classify_industry(desc), collapse = "; ")
+})
+
+cat("Enriched dataframe with vendor, country, and industry columns\n")
+cat("Final dimensions:", nrow(df), "rows x", ncol(df), "columns\n")
+
+head(df[, c("cve_id", "cvss_score", "severity", "vendors", "countries", "industries")])
+```
+
+### Step 4: Save to cache file
+
+```{r save-cache, eval=FALSE, echo=TRUE}
+analysis <- list(
+  summary = list(
+    total_cves = nrow(df),
+    scored_cves = sum(!is.na(df$cvss_score)),
+    avg_cvss = round(mean(df$cvss_score, na.rm = TRUE), 2),
+    critical_count = sum(df$severity == "CRITICAL"),
+    high_count = sum(df$severity == "HIGH")
+  ),
+  severity_distribution = as.list(table(df$severity)),
+  sample_records = head(df, 20)
+)
+
+writeLines(toJSON(analysis, auto_unbox = TRUE, pretty = TRUE), "data/analysis.json")
+cat("Analysis saved to data/analysis.json\n")
+```
+
+### Live demonstration: Simulating the pipeline with cached data
+
+The code below **runs live** — it rebuilds the dataframe structure from the cached JSON to demonstrate how `head()` displays the result at each stage:
+
+```{r live-demo-pipeline}
+cached <- fromJSON("data/analysis.json")
+
+cat("=== Step 1: Load raw data ===\n")
+cat("Source: data/analysis.json\n")
+cat("Total CVEs:", cached$summary$total_cves, "\n")
+cat("Scored CVEs:", cached$summary$scored_cves, "\n\n")
+
+cat("=== Step 2: Severity distribution as dataframe ===\n")
+sev_df <- data.frame(
+  severity = names(cached$severity_distribution),
+  count = as.integer(unlist(cached$severity_distribution)),
+  stringsAsFactors = FALSE
+)
+sev_df <- sev_df[order(-sev_df$count), ]
+print(head(sev_df))
+
+cat("\n=== Step 3: Top critical CVEs dataframe ===\n")
+if (!is.null(cached$top_critical_cves)) {
+  crit_df <- as.data.frame(cached$top_critical_cves, stringsAsFactors = FALSE)
+  crit_df$description <- substr(crit_df$description, 1, 60)
+  print(head(crit_df))
+}
+
+cat("\n=== Step 4: Industry impact dataframe ===\n")
+ind_df <- data.frame(
+  industry = names(cached$industry_counts),
+  cve_count = as.integer(unlist(cached$industry_counts)),
+  stringsAsFactors = FALSE
+)
+ind_df <- ind_df[order(-ind_df$cve_count), ]
+print(head(ind_df))
+
+cat("\n=== Step 5: Country distribution dataframe ===\n")
+cty_df <- data.frame(
+  country = names(cached$country_counts),
+  cve_count = as.integer(unlist(cached$country_counts)),
+  stringsAsFactors = FALSE
+)
+cty_df <- cty_df[order(-cty_df$cve_count), ]
+print(head(cty_df))
+
+cat("\n=== Step 6: Sample CVE records ===\n")
+if (!is.null(cached$sample_records)) {
+  samp_df <- as.data.frame(cached$sample_records, stringsAsFactors = FALSE)
+  samp_df$description <- substr(samp_df$description, 1, 50)
+  print(head(samp_df))
+} else {
+  cat("Sample records will be available after next live data fetch.\n")
+}
+```
+
+---
+
 ## R Code: Loading Cached Data
 
 The following code runs live in this report — it loads the cached analysis data from disk and displays the first rows using `head()`.
