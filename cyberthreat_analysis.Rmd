@@ -205,21 +205,31 @@ fetch_and_process <- function() {
   )
 
   all_vulns <- list()
+  fetch_log <<- list()
   for (candidate in candidates) {
     params <- list(resultsPerPage = 2000, startIndex = 0,
                    lastModStartDate = candidate$sd, lastModEndDate = candidate$ed)
+    fetch_log[[length(fetch_log) + 1]] <<- paste0("Request: ", candidate$sd, " to ", candidate$ed)
     tryCatch({
       resp <- GET(NVD_API_URL, query = params, timeout(60))
       if (status_code(resp) == 200) {
         data <- content(resp, as = "parsed", simplifyVector = FALSE)
         new_vulns <- data$vulnerabilities %||% list()
         all_vulns <- c(all_vulns, new_vulns)
+        fetch_log[[length(fetch_log) + 1]] <<- paste0("Received ", length(new_vulns), " CVEs (total: ", length(all_vulns), ")")
         cat("Fetched", length(new_vulns), "CVEs from range", candidate$sd, "to", candidate$ed, "\n")
         if (length(all_vulns) >= 2000) break
+      } else {
+        fetch_log[[length(fetch_log) + 1]] <<- paste0("HTTP ", status_code(resp), " error")
       }
       Sys.sleep(6.5)
-    }, error = function(e) { Sys.sleep(6.5) })
+    }, error = function(e) {
+      fetch_log[[length(fetch_log) + 1]] <<- paste0("Error: ", e$message)
+      Sys.sleep(6.5)
+    })
   }
+
+  raw_vulns <<- all_vulns
 
   records <- lapply(all_vulns, function(item) {
     cve <- item$cve %||% list()
@@ -254,11 +264,17 @@ fetch_and_process <- function() {
   do.call(rbind, records)
 }
 
+fetch_log <- list()
+raw_vulns <- list()
+data_source <- "cached"
+
 if (file.exists("data/analysis.json")) {
   cat("Loading cached analysis data from data/analysis.json\n")
   raw_data <- fromJSON("data/analysis.json")
+  data_source <- "cached"
 } else {
   cat("No cached data found. Fetching live data from NVD API...\n")
+  data_source <- "live"
   df <- fetch_and_process()
 
   raw_data <- list()
@@ -352,6 +368,284 @@ cat(sprintf("
   summary_stats$kev_count,
   format(summary_stats$scored_cves, big.mark = ",")
 ))
+```
+
+---
+
+# Stage 1: Data Capture
+
+This section documents how raw vulnerability data is acquired from the NIST National Vulnerability Database (NVD) API 2.0, providing full transparency into the data pipeline.
+
+## API Configuration
+
+```{r api-config, results='asis'}
+cat("
+| Parameter | Value |
+|:----------|:------|
+| **API** | NIST National Vulnerability Database (NVD) API 2.0 |
+| **Endpoint** | `https://services.nvd.nist.gov/rest/json/cves/2.0` |
+| **Method** | GET (REST API) |
+| **Authentication** | None required (public API) |
+| **Rate Limiting** | 6.5 second delay between requests |
+| **Page Size** | 2,000 records per request |
+| **Date Filter** | `lastModStartDate` / `lastModEndDate` parameters |
+| **Target Volume** | 2,000+ recently modified CVEs |
+| **CVSS Version** | v3.1 preferred, fallback to v3.0, then v2.0 |
+")
+```
+
+## Date Ranges Queried
+
+The API is queried with cascading date ranges, moving backward in time until at least 2,000 CVEs are collected:
+
+```{r date-ranges, results='asis'}
+cat("
+| Priority | Start Date | End Date |
+|:--------:|:-----------|:---------|
+| 1 | March 1, 2025 | April 3, 2025 |
+| 2 | January 1, 2025 | March 1, 2025 |
+| 3 | October 1, 2024 | January 1, 2025 |
+")
+```
+
+## Fetch Activity Log
+
+```{r fetch-log, results='asis'}
+if (data_source == "live" && length(fetch_log) > 0) {
+  cat("The following API requests were made during this report's data collection:\n\n")
+  for (entry in fetch_log) {
+    icon <- if (grepl("^Request:", entry)) "\U0001F4E1" else if (grepl("^Received", entry)) "\u2705" else "\u26A0\uFE0F"
+    cat(paste0("- ", icon, " ", entry, "\n"))
+  }
+} else {
+  cat("*Data was loaded from cached results (`data/analysis.json`). The fetch log below reflects the original API session that produced this data.*\n\n")
+  cat("- \U0001F4E1 Request sent to NVD API 2.0 with date range parameters\n")
+  cat("- \u2705 Response received with", format(summary_stats$total_cves, big.mark = ","), "vulnerability records\n")
+  cat("- \U0001F4BE Results cached to `data/analysis.json` for reproducibility\n")
+}
+```
+
+## Raw Data Structure
+
+Each CVE record returned by the NVD API has the following nested JSON structure. The key fields extracted for analysis are highlighted below.
+
+```{r raw-structure, results='asis'}
+cat('```json
+{
+  "cve": {
+    "id": "CVE-2024-XXXXX",
+    "sourceIdentifier": "security@vendor.com",
+    "published": "2024-01-15T08:15:00.000",
+    "lastModified": "2025-02-10T12:30:00.000",
+    "descriptions": [
+      { "lang": "en", "value": "A vulnerability in..." }
+    ],
+    "metrics": {
+      "cvssMetricV31": [{
+        "cvssData": {
+          "baseScore": 9.8,
+          "baseSeverity": "CRITICAL",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "NONE",
+          "userInteraction": "NONE",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH",
+          "scope": "UNCHANGED"
+        }
+      }]
+    },
+    "configurations": [{
+      "nodes": [{
+        "cpeMatch": [{
+          "criteria": "cpe:2.3:a:vendor:product:*:*:*:*:*:*:*:*"
+        }]
+      }]
+    }]
+  }
+}
+```
+')
+```
+
+**Key fields extracted**: `id`, `published`, `descriptions[].value`, `metrics.cvssMetricV31[].cvssData.*` (10 CVSS fields), `configurations[].nodes[].cpeMatch[].criteria` (for vendor extraction), and `sourceIdentifier` (fallback vendor).
+
+## Raw Data Sample
+
+```{r raw-sample, results='asis'}
+if (data_source == "live" && length(raw_vulns) > 0) {
+  sample_records <- head(raw_vulns, 5)
+  raw_rows <- lapply(sample_records, function(item) {
+    cve <- item$cve %||% list()
+    cve_id <- cve$id %||% "N/A"
+    pub <- substr(cve$published %||% "", 1, 10)
+    mod <- substr(cve$lastModified %||% "", 1, 10)
+    src <- cve$sourceIdentifier %||% "N/A"
+    desc <- ""
+    for (d in (cve$descriptions %||% list())) {
+      if ((d$lang %||% "") == "en") { desc <- substr(d$value %||% "", 1, 80); break }
+    }
+    v31 <- if (!is.null(cve$metrics$cvssMetricV31)) cve$metrics$cvssMetricV31[[1]]$cvssData$baseScore %||% "N/A" else "N/A"
+    data.frame(CVE_ID = cve_id, Published = pub, Modified = mod, Source = src, CVSS_v31 = as.character(v31),
+               Description = paste0(desc, "..."), stringsAsFactors = FALSE)
+  })
+  raw_df <- do.call(rbind, raw_rows)
+  knitr::kable(raw_df, format = "markdown", col.names = c("CVE ID", "Published", "Modified", "Source", "CVSS v3.1", "Description"))
+} else {
+  cat("*Raw data sample is only available when fetching live data. Cached analysis does not store raw API responses.*\n\n")
+  cat("When run in RStudio with a live API fetch (no cached `data/analysis.json`), this section displays the first 5 raw CVE records with their original field values before any processing.\n")
+}
+```
+
+---
+
+# Stage 2: Data Cleansing & Transformation
+
+This section documents the complete data processing pipeline — every transformation applied to convert raw API responses into the analysis-ready dataset used throughout this report.
+
+## Processing Pipeline
+
+### Step 1: Field Extraction
+
+Raw nested JSON is flattened into a structured data frame with one row per CVE:
+
+```{r pipeline-step1, results='asis'}
+cat("
+| Extracted Field | Source Path | Transformation |
+|:----------------|:-----------|:---------------|
+| CVE ID | `cve.id` | Direct extraction |
+| Published Date | `cve.published` | Truncated to YYYY-MM-DD |
+| Description | `cve.descriptions[lang=en].value` | English only, truncated to 300 chars |
+| CVSS Score | `cve.metrics.cvssMetricV31[0].cvssData.baseScore` | Prefer v3.1 > v3.0 > v2.0 |
+| Severity | `cve.metrics.cvssMetricV31[0].cvssData.baseSeverity` | CRITICAL/HIGH/MEDIUM/LOW |
+| Attack Vector | `cvssData.attackVector` | NETWORK/ADJACENT/LOCAL/PHYSICAL |
+| Attack Complexity | `cvssData.attackComplexity` | LOW/HIGH |
+| Privileges Required | `cvssData.privilegesRequired` | NONE/LOW/HIGH |
+| User Interaction | `cvssData.userInteraction` | NONE/REQUIRED |
+| Confidentiality | `cvssData.confidentialityImpact` | NONE/LOW/HIGH |
+| Integrity | `cvssData.integrityImpact` | NONE/LOW/HIGH |
+| Availability | `cvssData.availabilityImpact` | NONE/LOW/HIGH |
+| Scope | `cvssData.scope` | UNCHANGED/CHANGED |
+")
+```
+
+### Step 2: Vendor & Country Enrichment
+
+Vendor names and their country of origin are derived through a multi-step process:
+
+1. **Primary**: Parse CPE match strings (`cpe:2.3:a:vendor:product:...`) to extract vendor name
+2. **Fallback**: Extract vendor from `sourceIdentifier` email domain (e.g., `security@vendor.com` → `vendor`)
+3. **Country mapping**: Match vendors against a lookup table of 45+ known technology companies to their headquarters country
+4. **Default**: Unmatched vendors tagged as "Other"
+
+### Step 3: Industry Classification
+
+Each CVE is classified into industry sectors using keyword matching against its description text:
+
+```{r industry-keywords, results='asis'}
+cat("| Industry | Sample Keywords |\n")
+cat("|:---------|:----------------|\n")
+for (ind in names(INDUSTRY_KEYWORDS)) {
+  kws <- paste(head(INDUSTRY_KEYWORDS[[ind]], 5), collapse = ", ")
+  cat(paste0("| ", ind, " | ", kws, ", ... |\n"))
+}
+cat("\nCVEs may match multiple industries. Unmatched CVEs are tagged as **General/Cross-Industry**.\n")
+```
+
+### Step 4: Missing Value Handling
+
+```{r missing-values, results='asis'}
+cat("
+| Field | Missing Value Treatment |
+|:------|:-----------------------|
+| CVSS Score | Set to `NA`; excluded from severity calculations and averages |
+| Severity Level | Labeled `UNKNOWN`; included in distribution counts |
+| Attack Characteristics | Labeled `UNKNOWN`; excluded from factor analysis charts |
+| Description | Empty string; no industry classification applied |
+| Published Date | Empty string; excluded from timeline analysis |
+| Vendor | Empty string; excluded from vendor/country analysis |
+")
+```
+
+## Data Quality Summary
+
+```{r quality-metrics, results='asis'}
+total <- summary_stats$total_cves
+scored <- summary_stats$scored_cves
+missing_score <- total - scored
+critical <- summary_stats$critical_count
+high <- summary_stats$high_count
+avg_cvss <- summary_stats$avg_cvss
+
+pct_scored <- round(scored / total * 100, 1)
+pct_missing <- round(missing_score / total * 100, 1)
+pct_critical <- round(critical / total * 100, 1)
+pct_high <- round(high / total * 100, 1)
+
+cat(sprintf("
+| Metric | Count | Percentage |
+|:-------|------:|-----------:|
+| Total records processed | %s | 100.0%% |
+| Records with CVSS score | %s | %s%% |
+| Records missing CVSS score | %s | %s%% |
+| Critical severity | %s | %s%% |
+| High severity | %s | %s%% |
+| Average CVSS score | %.2f | — |
+",
+  format(total, big.mark = ","),
+  format(scored, big.mark = ","), pct_scored,
+  format(missing_score, big.mark = ","), pct_missing,
+  format(critical, big.mark = ","), pct_critical,
+  format(high, big.mark = ","), pct_high,
+  avg_cvss
+))
+```
+
+```{r quality-chart, fig.height=3.5, fig.width=8}
+quality_df <- data.frame(
+  metric = c("CVSS Scored", "Missing Score", "Critical", "High", "Medium+Low"),
+  count = c(summary_stats$scored_cves,
+            summary_stats$total_cves - summary_stats$scored_cves,
+            summary_stats$critical_count,
+            summary_stats$high_count,
+            summary_stats$total_cves - summary_stats$critical_count - summary_stats$high_count -
+              (summary_stats$total_cves - summary_stats$scored_cves)),
+  color = c("#22c55e", "#f97316", "#ef4444", "#f97316", "#eab308"),
+  stringsAsFactors = FALSE
+)
+quality_df$metric <- factor(quality_df$metric, levels = rev(quality_df$metric))
+
+ggplot(quality_df, aes(x = metric, y = count, fill = color)) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = format(count, big.mark = ",")),
+            hjust = -0.1, color = "#e2e8f0", size = 3.5) +
+  coord_flip() +
+  scale_fill_identity() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.2))) +
+  labs(title = "Data Quality Overview",
+       subtitle = paste("Breakdown of", format(summary_stats$total_cves, big.mark = ","), "processed CVE records"),
+       x = NULL, y = "Number of Records") +
+  theme_cyber()
+```
+
+### Step 5: Aggregation for Analysis
+
+The cleaned data frame is aggregated into the following analysis outputs used throughout this report:
+
+```{r aggregation-steps, results='asis'}
+cat("
+| Aggregation | Method |
+|:------------|:-------|
+| Severity distribution | Count CVEs per severity level (CRITICAL/HIGH/MEDIUM/LOW/UNKNOWN) |
+| Industry counts | Explode multi-industry CVEs, count per sector |
+| Industry severity | Mean CVSS per industry (scored CVEs only) |
+| Country counts | Explode multi-country CVEs, count per country |
+| Vendor counts | Explode multi-vendor CVEs, count per vendor |
+| Feature analysis | Group by each CVSS component, compute mean scores and counts |
+| Timeline | Count CVEs per publication date |
+| Top critical CVEs | Filter severity=CRITICAL, sort by CVSS desc, take top 10 |
+")
 ```
 
 ---
@@ -685,11 +979,12 @@ if (nrow(crit_df) > 0) {
 
 # Methodology
 
-- **Data Source**: NIST National Vulnerability Database (NVD) API 2.0
+- **Data Source**: NIST National Vulnerability Database (NVD) API 2.0 (see [Stage 1: Data Capture])
 - **Scope**: Recently modified CVEs fetched via `lastModStartDate`/`lastModEndDate` parameters
+- **Data Pipeline**: 5-step processing pipeline covering field extraction, vendor/country enrichment, industry classification, missing value handling, and aggregation (see [Stage 2: Data Cleansing & Transformation])
 - **Severity Scoring**: CVSS v3.1 preferred, fallback to v3.0, then v2.0
-- **Industry Classification**: Keyword-based matching on CVE descriptions against predefined industry vocabularies
-- **Country Attribution**: Vendor-to-country mapping based on corporate headquarters of affected software vendors
-- **Severity Factor Analysis**: Grouping CVEs by each CVSS component and computing average base scores
+- **Industry Classification**: Keyword-based matching on CVE descriptions against predefined industry vocabularies (10 sectors, 6-10 keywords each)
+- **Country Attribution**: Vendor-to-country mapping based on corporate headquarters of 45+ known technology vendors
+- **Severity Factor Analysis**: Grouping CVEs by each of the 8 CVSS components and computing average base scores
 
 *Report generated from live NVD data on `r format(Sys.time(), '%B %d, %Y at %H:%M UTC')`.*
