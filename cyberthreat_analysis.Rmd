@@ -394,6 +394,79 @@ cat("
 ")
 ```
 
+## R Code: Loading Data from Live URL
+
+The following R code demonstrates how vulnerability data is fetched directly from the NVD API endpoint. This is the actual implementation used by this report to load live data.
+
+```{r live-fetch-code, eval=FALSE, echo=TRUE}
+library(httr)
+library(jsonlite)
+
+NVD_API_URL <- "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+params <- list(
+  resultsPerPage = 2000,
+  startIndex     = 0,
+  lastModStartDate = "2025-01-01T00:00:00.000",
+  lastModEndDate   = "2025-03-01T23:59:59.999"
+)
+
+response <- GET(NVD_API_URL, query = params, timeout(60))
+
+if (status_code(response) == 200) {
+  data <- content(response, as = "parsed", simplifyVector = FALSE)
+
+  total_results <- data$totalResults
+  vulnerabilities <- data$vulnerabilities
+
+  cat("Total CVEs available:", total_results, "\n")
+  cat("CVEs retrieved:", length(vulnerabilities), "\n")
+
+  first_cve <- vulnerabilities[[1]]$cve
+  cat("First CVE ID:", first_cve$id, "\n")
+  cat("Published:", first_cve$published, "\n")
+  cat("CVSS Score:", first_cve$metrics$cvssMetricV31[[1]]$cvssData$baseScore, "\n")
+} else {
+  cat("API request failed with status:", status_code(response), "\n")
+}
+```
+
+When multiple date ranges are needed, the code loops through them with rate limiting:
+
+```{r multi-range-code, eval=FALSE, echo=TRUE}
+date_ranges <- list(
+  list(start = "2025-03-01T00:00:00.000", end = "2025-04-03T23:59:59.999"),
+  list(start = "2025-01-01T00:00:00.000", end = "2025-03-01T23:59:59.999"),
+  list(start = "2024-10-01T00:00:00.000", end = "2025-01-01T23:59:59.999")
+)
+
+all_vulns <- list()
+
+for (range in date_ranges) {
+  params <- list(
+    resultsPerPage   = 2000,
+    startIndex       = 0,
+    lastModStartDate = range$start,
+    lastModEndDate   = range$end
+  )
+
+  resp <- GET(NVD_API_URL, query = params, timeout(60))
+
+  if (status_code(resp) == 200) {
+    data <- content(resp, as = "parsed", simplifyVector = FALSE)
+    new_vulns <- data$vulnerabilities
+    all_vulns <- c(all_vulns, new_vulns)
+    cat("Fetched", length(new_vulns), "CVEs from", range$start, "to", range$end, "\n")
+
+    if (length(all_vulns) >= 2000) break
+  }
+
+  Sys.sleep(6.5)
+}
+
+cat("Total CVEs collected:", length(all_vulns), "\n")
+```
+
 ## Date Ranges Queried
 
 The API is queried with cascading date ranges, moving backward in time until at least 2,000 CVEs are collected:
