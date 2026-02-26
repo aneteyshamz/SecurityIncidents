@@ -43,7 +43,18 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - NVD API date ranges target 2024-2025 data with multiple fallback ranges
 - CSS embedded via includeCSS("www/style.css") to avoid Shiny static file serving issues
 
+## Milestone Report
+- **milestone_1_report.Rmd**: Academic Milestone 1 report following rubric template
+- Includes: Business Problem, Research Question, Dataset Description, Variable Table, Summary Stats, Sample Data, Reasoning/Hypothesis, References
+- Renders to www/milestone_1_report.html
+- Uses cached data from data/analysis.json for live stats
+
 ## Recent Changes
+- Feb 26, 2026: Created Milestone 1 academic report (milestone_1_report.Rmd) with research question, dataset description, variable table, summary stats, hypothesis
+- Feb 19, 2026: Added live R code demos with head() to all 6 data cleansing steps in R Markdown report
+- Feb 19, 2026: Added live API fetch and cached data loading code examples to Data Capture in R Markdown
+- Feb 19, 2026: Restructured Data Cleansing into 6 steps: Profiling, Simplifying, Missing Values, Data Types, Outliers, Validation
+- Feb 19, 2026: Fixed JSON code block rendering error in R Markdown
 - Feb 12, 2026: Added Data Capture tab with API config, fetch log, raw sample table, JSON preview
 - Feb 12, 2026: Added Data Cleansing tab with pipeline steps, quality metrics, cleaned data preview
 - Feb 12, 2026: Added fetch logging to helpers.R via reactive fetch_log parameter

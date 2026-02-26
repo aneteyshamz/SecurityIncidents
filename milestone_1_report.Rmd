@@ -1,0 +1,180 @@
+---
+title: "Milestone 1: Cyberthreat Severity Prediction Using NVD Vulnerability Data"
+author: "Student"
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  word_document:
+    reference_docx: null
+  html_document:
+    theme: cosmo
+    toc: false
+fontsize: 12pt
+geometry: margin=1in
+linestretch: 2
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+lib_path <- paste0(Sys.getenv("HOME"), "/R/library")
+if (dir.exists(lib_path)) .libPaths(c(lib_path, .libPaths()))
+
+library(jsonlite)
+library(dplyr)
+library(knitr)
+
+cached <- fromJSON("data/analysis.json")
+summary_stats <- cached$summary
+```
+
+## Business Problem
+
+Cybersecurity vulnerabilities represent one of the most significant threats to organizations across every industry worldwide. Each year, thousands of new Common Vulnerabilities and Exposures (CVEs) are published in the NIST National Vulnerability Database (NVD), each carrying a severity score that determines how urgently organizations must respond. However, the sheer volume of reported vulnerabilities makes it difficult for security teams to prioritize their response efforts effectively. Organizations need a data-driven approach to understand which characteristics of a vulnerability, such as its attack vector, required privileges, or the industry it affects, are most strongly associated with critical or high severity ratings.
+
+By identifying the factors that predict high-severity vulnerabilities, security teams can allocate resources more efficiently, prioritize patching schedules, and develop proactive defense strategies tailored to the specific threat landscape affecting their industry and geographic region.
+
+## Research Question
+
+The research question for this project is: **What factors in CVE vulnerability records are most strongly associated with critical and high severity ratings, and can we predict the severity classification of a vulnerability based on its technical characteristics, affected industry, and vendor origin?**
+
+This question is formulated as a classification problem. The target variable is the CVSS severity level (CRITICAL, HIGH, MEDIUM, or LOW), and the independent variables include:
+
+- **Attack Vector**: How the vulnerability is exploited (Network, Local, Adjacent, Physical)
+- **Attack Complexity**: The difficulty of exploiting the vulnerability (Low, High)
+- **Privileges Required**: The level of access needed (None, Low, High)
+- **User Interaction**: Whether user action is required (None, Required)
+- **Confidentiality Impact**: Effect on data confidentiality (None, Low, High)
+- **Integrity Impact**: Effect on data integrity (None, Low, High)
+- **Availability Impact**: Effect on system availability (None, Low, High)
+- **Scope**: Whether the vulnerability affects resources beyond its scope (Unchanged, Changed)
+- **Industry Classification**: The sector affected (Technology, Finance, Healthcare, Energy, etc.)
+- **Vendor Country of Origin**: Geographic origin of the affected software vendor
+
+This is appropriate for decision analysis because it involves classifying vulnerabilities into mutually exclusive severity categories based on measurable features, enabling predictive modeling and risk-based decision making.
+
+## Dataset Description and Details
+
+The dataset is sourced from the **NIST National Vulnerability Database (NVD) API 2.0**, a publicly accessible, authoritative repository of cybersecurity vulnerability data maintained by the U.S. government. Data is retrieved programmatically from the REST API endpoint at `https://services.nvd.nist.gov/rest/json/cves/2.0` using date-range queries targeting recently modified CVE records.
+
+The dataset contains **`r format(summary_stats$total_cves, big.mark=",")`** CVE records, all of which have CVSS scores (**`r format(summary_stats$scored_cves, big.mark=",")`** scored). Each record represents a unique, publicly disclosed cybersecurity vulnerability. The data spans multiple years and covers vulnerabilities affecting software products from vendors across **`r length(names(cached$country_counts))`** countries and **`r length(names(cached$industry_counts))`** industry sectors.
+
+### Variable Description
+
+```{r variable-table}
+vars <- data.frame(
+  Column_ID = 1:16,
+  Column_Name = c("cve_id", "published", "cvss_score", "severity", "attack_vector",
+                   "attack_complexity", "privileges_required", "user_interaction",
+                   "confidentiality_impact", "integrity_impact", "availability_impact",
+                   "scope", "vendors", "countries", "industries", "description"),
+  Data_Type = c("character", "Date", "numeric", "factor (ordered)", "character",
+                "character", "character", "character",
+                "character", "character", "character",
+                "character", "character", "character", "character", "character"),
+  Description = c(
+    "Unique CVE identifier (e.g., CVE-2024-12345)",
+    "Date the vulnerability was published (YYYY-MM-DD)",
+    "CVSS v3.1 base score (0.0 to 10.0)",
+    "Severity level: CRITICAL, HIGH, MEDIUM, LOW (Target Variable)",
+    "How the vulnerability is exploited: NETWORK, LOCAL, ADJACENT, PHYSICAL",
+    "Difficulty of exploitation: LOW, HIGH",
+    "Access level needed: NONE, LOW, HIGH",
+    "Whether user action is required: NONE, REQUIRED",
+    "Impact on data confidentiality: NONE, LOW, HIGH",
+    "Impact on data integrity: NONE, LOW, HIGH",
+    "Impact on system availability: NONE, LOW, HIGH",
+    "Whether impact extends beyond the vulnerable component: UNCHANGED, CHANGED",
+    "Software vendor(s) affected by the vulnerability",
+    "Country of origin of the vendor(s)",
+    "Industry sector(s) affected, classified by keyword matching",
+    "English description of the vulnerability (truncated to 300 chars)"
+  ),
+  Variable_Type = c("ID", "Independent", "Independent", "Target", "Independent",
+                     "Independent", "Independent", "Independent",
+                     "Independent", "Independent", "Independent",
+                     "Independent", "Independent", "Independent", "Independent", "Independent"),
+  stringsAsFactors = FALSE
+)
+
+kable(vars, col.names = c("ID", "Column Name", "Data Type", "Description", "Variable Type"))
+```
+
+### Summary Statistics
+
+```{r summary-stats}
+sev <- data.frame(
+  Severity = names(cached$severity_distribution),
+  Count = as.integer(unlist(cached$severity_distribution)),
+  stringsAsFactors = FALSE
+)
+sev$Percentage <- paste0(round(sev$Count / sum(sev$Count) * 100, 1), "%")
+sev <- sev[order(-sev$Count), ]
+
+kable(sev, row.names = FALSE, caption = "Severity Distribution")
+```
+
+```{r summary-overview}
+overview <- data.frame(
+  Metric = c("Total CVE Records", "Records with CVSS Score", "Average CVSS Score",
+             "Critical Severity Count", "High Severity Count",
+             "Industries Covered", "Countries Represented"),
+  Value = c(
+    format(summary_stats$total_cves, big.mark = ","),
+    format(summary_stats$scored_cves, big.mark = ","),
+    as.character(summary_stats$avg_cvss),
+    format(summary_stats$critical_count, big.mark = ","),
+    format(summary_stats$high_count, big.mark = ","),
+    as.character(length(names(cached$industry_counts))),
+    as.character(length(names(cached$country_counts)))
+  ),
+  stringsAsFactors = FALSE
+)
+
+kable(overview, row.names = FALSE, caption = "Dataset Overview")
+```
+
+### Sample Dataset
+
+```{r sample-data}
+if (!is.null(cached$top_critical_cves)) {
+  sample_df <- as.data.frame(cached$top_critical_cves, stringsAsFactors = FALSE)
+  sample_df$description <- substr(sample_df$description, 1, 60)
+  kable(head(sample_df, 6), row.names = FALSE, caption = "Sample CVE Records (Top Critical)")
+}
+```
+
+### Links
+
+- **Data Source**: NIST National Vulnerability Database (NVD) API 2.0
+- **API Endpoint**: https://services.nvd.nist.gov/rest/json/cves/2.0
+- **NVD Website**: https://nvd.nist.gov/
+- **CVSS v3.1 Specification**: https://www.first.org/cvss/v3.1/specification-document
+- **CVE Program**: https://www.cve.org/
+
+## Reasoning and Hypothesis
+
+The NVD dataset was chosen for this project because it is the most comprehensive, publicly available, and authoritative source of cybersecurity vulnerability data. It is maintained by the U.S. National Institute of Standards and Technology (NIST) and provides standardized scoring through the Common Vulnerability Scoring System (CVSS), which makes it ideal for quantitative analysis and classification modeling. The dataset is complementary to the research question because it contains both the target variable (severity classification) and a rich set of independent variables (attack characteristics, impact metrics, vendor information) needed to build a predictive model.
+
+My hypothesis is that the following relationships will emerge from the analysis:
+
+1. **Attack Vector**: Vulnerabilities exploitable over a network (NETWORK) will be more strongly associated with CRITICAL and HIGH severity than those requiring local or physical access.
+
+2. **Privileges Required**: Vulnerabilities requiring no privileges (NONE) will have significantly higher average CVSS scores than those requiring elevated access.
+
+3. **Impact Metrics**: Vulnerabilities with HIGH confidentiality, integrity, and availability impact will cluster predominantly in the CRITICAL severity category.
+
+4. **Industry Concentration**: Technology and Finance sectors will have the highest volume of vulnerabilities, while Manufacturing and Energy may show higher average severity due to the critical nature of industrial control systems.
+
+5. **Geographic Patterns**: The majority of vulnerabilities will be associated with vendors headquartered in the United States, reflecting the dominance of U.S.-based technology companies in the global software market.
+
+By confirming or refuting these hypotheses, the analysis will provide actionable insights for cybersecurity professionals to prioritize vulnerability remediation based on the characteristics most predictive of severity.
+
+## References
+
+- National Institute of Standards and Technology. (2024). *National Vulnerability Database*. https://nvd.nist.gov/
+
+- FIRST.Org, Inc. (2019). *Common Vulnerability Scoring System v3.1: Specification Document*. https://www.first.org/cvss/v3.1/specification-document
+
+- MITRE Corporation. (2024). *Common Vulnerabilities and Exposures (CVE)*. https://www.cve.org/
+
+- NIST. (2024). *NVD API 2.0 Documentation*. https://nvd.nist.gov/developers/vulnerabilities
