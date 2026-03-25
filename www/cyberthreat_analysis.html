@@ -1755,6 +1755,19 @@ fetch_and_process &lt;- function() {
 
   raw_vulns &lt;&lt;- all_vulns
 
+  if (length(all_vulns) == 0) {
+    cat(&quot;WARNING: No CVEs fetched from API. Returning empty dataframe.\n&quot;)
+    return(data.frame(
+      cve_id = character(), published = character(), description = character(),
+      cvss_score = numeric(), severity = character(), attack_vector = character(),
+      attack_complexity = character(), privileges_required = character(),
+      user_interaction = character(), confidentiality_impact = character(),
+      integrity_impact = character(), availability_impact = character(),
+      scope = character(), vendors = character(), countries = character(),
+      industries = character(), is_kev = logical(), stringsAsFactors = FALSE
+    ))
+  }
+
   records &lt;- lapply(all_vulns, function(item) {
     cve &lt;- item$cve %||% list()
     cve_id &lt;- cve$id %||% &quot;Unknown&quot;
@@ -1792,23 +1805,36 @@ fetch_log &lt;- list()
 raw_vulns &lt;- list()
 data_source &lt;- &quot;cached&quot;
 
-if (file.exists(&quot;data/analysis.json&quot;)) {
-  cat(&quot;Loading cached analysis data from data/analysis.json\n&quot;)
-  raw_data &lt;- fromJSON(&quot;data/analysis.json&quot;)
+# Resolve paths relative to this Rmd file&#39;s own directory, not the render working dir
+rmd_dir   &lt;- tryCatch(dirname(knitr::current_input(dir = TRUE)),
+                      error = function(e) getwd())
+json_path &lt;- file.path(rmd_dir, &quot;data&quot;, &quot;analysis.json&quot;)
+data_dir  &lt;- file.path(rmd_dir, &quot;data&quot;)
+
+if (file.exists(json_path)) {
+  cat(&quot;Loading cached analysis data from&quot;, json_path, &quot;\n&quot;)
+  raw_data &lt;- fromJSON(json_path)
   data_source &lt;- &quot;cached&quot;
 } else {
-  cat(&quot;No cached data found. Fetching live data from NVD API...\n&quot;)
+  cat(&quot;No cached data found at&quot;, json_path, &quot;— fetching live data from NVD API...\n&quot;)
   data_source &lt;- &quot;live&quot;
   df &lt;- fetch_and_process()
 
+  if (is.null(df) || nrow(df) == 0) {
+    stop(paste0(
+      &quot;No CVE data could be loaded. Please open the dashboard, click &#39;Load NVD Data&#39;, &quot;,
+      &quot;then click &#39;Render R Report&#39; to regenerate the report from cached data.&quot;
+    ))
+  }
+
   raw_data &lt;- list()
   raw_data$summary &lt;- list(
-    total_cves = nrow(df),
-    scored_cves = sum(!is.na(df$cvss_score)),
-    avg_cvss = round(mean(df$cvss_score, na.rm = TRUE), 2),
+    total_cves    = nrow(df),
+    scored_cves   = sum(!is.na(df$cvss_score)),
+    avg_cvss      = round(mean(df$cvss_score, na.rm = TRUE), 2),
     critical_count = sum(df$severity == &quot;CRITICAL&quot;),
-    high_count = sum(df$severity == &quot;HIGH&quot;),
-    kev_count = sum(df$is_kev)
+    high_count    = sum(df$severity == &quot;HIGH&quot;),
+    kev_count     = sum(df$is_kev)
   )
   raw_data$severity_distribution &lt;- as.list(table(df$severity))
 
@@ -1822,7 +1848,8 @@ if (file.exists(&quot;data/analysis.json&quot;)) {
   country_long &lt;- df %&gt;% mutate(country = strsplit(countries, &quot;; &quot;)) %&gt;% unnest(country)
   raw_data$country_counts &lt;- as.list(sort(table(country_long$country), decreasing = TRUE))
 
-  vendor_long &lt;- df %&gt;% mutate(vendor = strsplit(vendors, &quot;; &quot;)) %&gt;% unnest(vendor) %&gt;% filter(vendor != &quot;&quot;)
+  vendor_long &lt;- df %&gt;% mutate(vendor = strsplit(vendors, &quot;; &quot;)) %&gt;% unnest(vendor) %&gt;%
+    filter(vendor != &quot;&quot;)
   raw_data$top_vendors &lt;- as.list(sort(table(vendor_long$vendor), decreasing = TRUE))
 
   scored &lt;- df %&gt;% filter(!is.na(cvss_score))
@@ -1832,14 +1859,14 @@ if (file.exists(&quot;data/analysis.json&quot;)) {
       summarise(avg_score = round(mean(cvss_score, na.rm = TRUE), 2), count = n(), .groups = &quot;drop&quot;) %&gt;%
       arrange(desc(avg_score))
   }
-  raw_data$attack_vector_impact &lt;- feature_analysis(&quot;attack_vector&quot;)
-  raw_data$attack_complexity_impact &lt;- feature_analysis(&quot;attack_complexity&quot;)
+  raw_data$attack_vector_impact      &lt;- feature_analysis(&quot;attack_vector&quot;)
+  raw_data$attack_complexity_impact  &lt;- feature_analysis(&quot;attack_complexity&quot;)
   raw_data$privileges_required_impact &lt;- feature_analysis(&quot;privileges_required&quot;)
-  raw_data$user_interaction_impact &lt;- feature_analysis(&quot;user_interaction&quot;)
-  raw_data$confidentiality_impact &lt;- feature_analysis(&quot;confidentiality_impact&quot;)
-  raw_data$integrity_impact &lt;- feature_analysis(&quot;integrity_impact&quot;)
-  raw_data$availability_impact &lt;- feature_analysis(&quot;availability_impact&quot;)
-  raw_data$scope_impact &lt;- feature_analysis(&quot;scope&quot;)
+  raw_data$user_interaction_impact   &lt;- feature_analysis(&quot;user_interaction&quot;)
+  raw_data$confidentiality_impact    &lt;- feature_analysis(&quot;confidentiality_impact&quot;)
+  raw_data$integrity_impact          &lt;- feature_analysis(&quot;integrity_impact&quot;)
+  raw_data$availability_impact       &lt;- feature_analysis(&quot;availability_impact&quot;)
+  raw_data$scope_impact              &lt;- feature_analysis(&quot;scope&quot;)
 
   raw_data$timeline &lt;- as.list(table(df$published))
   raw_data$top_critical_cves &lt;- df %&gt;% filter(severity == &quot;CRITICAL&quot;) %&gt;%
@@ -1850,10 +1877,10 @@ if (file.exists(&quot;data/analysis.json&quot;)) {
     select(cve_id, published, cvss_score, severity, attack_vector,
            attack_complexity, vendors, countries, industries, description)
 
-  if (!dir.exists(&quot;data&quot;)) dir.create(&quot;data&quot;)
-  writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), &quot;data/analysis.json&quot;)
+  if (!dir.exists(data_dir)) dir.create(data_dir, recursive = TRUE)
+  writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), json_path)
 }</code></pre>
-<pre><code>## Loading cached analysis data from data/analysis.json</code></pre>
+<pre><code>## Loading cached analysis data from /home/runner/workspace/data/analysis.json</code></pre>
 <pre class="r"><code>summary_stats &lt;- raw_data$summary
 
 safe_named_list_to_df &lt;- function(x, name_col, value_col) {
@@ -2182,7 +2209,7 @@ cat(&quot;Analysis saved to data/analysis.json\n&quot;)</code></pre>
 <p>The code below <strong>runs live</strong> — it rebuilds the dataframe
 structure from the cached JSON to demonstrate how <code>head()</code>
 displays the result at each stage:</p>
-<pre class="r"><code>cached &lt;- fromJSON(&quot;data/analysis.json&quot;)
+<pre class="r"><code>cached &lt;- fromJSON(json_path)
 
 cat(&quot;=== Step 1: Load raw data ===\n&quot;)</code></pre>
 <pre><code>## === Step 1: Load raw data ===</code></pre>
@@ -2290,9 +2317,9 @@ analysis data from disk and displays the first rows using
 <code>head()</code>.</p>
 <div id="loading-the-json-cache-file" class="section level3">
 <h3>Loading the JSON cache file</h3>
-<pre class="r"><code>cached_data &lt;- fromJSON(&quot;data/analysis.json&quot;)
-cat(&quot;Cached file loaded: data/analysis.json\n&quot;)</code></pre>
-<pre><code>## Cached file loaded: data/analysis.json</code></pre>
+<pre class="r"><code>cached_data &lt;- fromJSON(json_path)
+cat(&quot;Cached file loaded:&quot;, json_path, &quot;\n&quot;)</code></pre>
+<pre><code>## Cached file loaded: /home/runner/workspace/data/analysis.json</code></pre>
 <pre class="r"><code>cat(&quot;Top-level keys:&quot;, paste(names(cached_data), collapse = &quot;, &quot;), &quot;\n&quot;)</code></pre>
 <pre><code>## Top-level keys: attack_complexity_impact, attack_vector_impact, availability_impact, confidentiality_impact, country_counts, industry_avg_severity, industry_counts, integrity_impact, privileges_required_impact, scope_impact, severity_distribution, summary, timeline, top_critical_cves, top_vendors, user_interaction_impact</code></pre>
 <pre class="r"><code>cat(&quot;Total CVEs in summary:&quot;, cached_data$summary$total_cves, &quot;\n&quot;)</code></pre>
@@ -2780,7 +2807,7 @@ profiling:</p>
 </table>
 <div id="r-code-profiling-the-raw-data" class="section level3">
 <h3>R Code: Profiling the raw data</h3>
-<pre class="r"><code>prof_data &lt;- fromJSON(&quot;data/analysis.json&quot;)
+<pre class="r"><code>prof_data &lt;- fromJSON(json_path)
 
 cat(&quot;=== Data Profiling Results ===\n\n&quot;)</code></pre>
 <pre><code>## === Data Profiling Results ===</code></pre>
@@ -3918,7 +3945,7 @@ of the CVSS score distribution. Any value more than 1.5 × IQR below Q1
 or above Q3 is flagged as an outlier.</p>
 <div id="overall-cvss-score-distribution" class="section level3">
 <h3>Overall CVSS Score Distribution</h3>
-<pre class="r"><code>bp_data &lt;- fromJSON(&quot;data/analysis.json&quot;)
+<pre class="r"><code>bp_data &lt;- fromJSON(json_path)
 
 sev_vec &lt;- names(bp_data$severity_distribution)
 cnt_vec &lt;- as.integer(unlist(bp_data$severity_distribution))
@@ -5094,7 +5121,7 @@ based on corporate headquarters of 45+ known technology vendors</li>
 <li><strong>Severity Factor Analysis</strong>: Grouping CVEs by each of
 the 8 CVSS components and computing average base scores</li>
 </ul>
-<p><em>Report generated from live NVD data on March 25, 2026 at 04:35
+<p><em>Report generated from live NVD data on March 25, 2026 at 04:42
 UTC.</em></p>
 </div>
 

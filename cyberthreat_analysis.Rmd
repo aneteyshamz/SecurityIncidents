@@ -231,6 +231,19 @@ fetch_and_process <- function() {
 
   raw_vulns <<- all_vulns
 
+  if (length(all_vulns) == 0) {
+    cat("WARNING: No CVEs fetched from API. Returning empty dataframe.\n")
+    return(data.frame(
+      cve_id = character(), published = character(), description = character(),
+      cvss_score = numeric(), severity = character(), attack_vector = character(),
+      attack_complexity = character(), privileges_required = character(),
+      user_interaction = character(), confidentiality_impact = character(),
+      integrity_impact = character(), availability_impact = character(),
+      scope = character(), vendors = character(), countries = character(),
+      industries = character(), is_kev = logical(), stringsAsFactors = FALSE
+    ))
+  }
+
   records <- lapply(all_vulns, function(item) {
     cve <- item$cve %||% list()
     cve_id <- cve$id %||% "Unknown"
@@ -268,23 +281,36 @@ fetch_log <- list()
 raw_vulns <- list()
 data_source <- "cached"
 
-if (file.exists("data/analysis.json")) {
-  cat("Loading cached analysis data from data/analysis.json\n")
-  raw_data <- fromJSON("data/analysis.json")
+# Resolve paths relative to this Rmd file's own directory, not the render working dir
+rmd_dir   <- tryCatch(dirname(knitr::current_input(dir = TRUE)),
+                      error = function(e) getwd())
+json_path <- file.path(rmd_dir, "data", "analysis.json")
+data_dir  <- file.path(rmd_dir, "data")
+
+if (file.exists(json_path)) {
+  cat("Loading cached analysis data from", json_path, "\n")
+  raw_data <- fromJSON(json_path)
   data_source <- "cached"
 } else {
-  cat("No cached data found. Fetching live data from NVD API...\n")
+  cat("No cached data found at", json_path, "— fetching live data from NVD API...\n")
   data_source <- "live"
   df <- fetch_and_process()
 
+  if (is.null(df) || nrow(df) == 0) {
+    stop(paste0(
+      "No CVE data could be loaded. Please open the dashboard, click 'Load NVD Data', ",
+      "then click 'Render R Report' to regenerate the report from cached data."
+    ))
+  }
+
   raw_data <- list()
   raw_data$summary <- list(
-    total_cves = nrow(df),
-    scored_cves = sum(!is.na(df$cvss_score)),
-    avg_cvss = round(mean(df$cvss_score, na.rm = TRUE), 2),
+    total_cves    = nrow(df),
+    scored_cves   = sum(!is.na(df$cvss_score)),
+    avg_cvss      = round(mean(df$cvss_score, na.rm = TRUE), 2),
     critical_count = sum(df$severity == "CRITICAL"),
-    high_count = sum(df$severity == "HIGH"),
-    kev_count = sum(df$is_kev)
+    high_count    = sum(df$severity == "HIGH"),
+    kev_count     = sum(df$is_kev)
   )
   raw_data$severity_distribution <- as.list(table(df$severity))
 
@@ -298,7 +324,8 @@ if (file.exists("data/analysis.json")) {
   country_long <- df %>% mutate(country = strsplit(countries, "; ")) %>% unnest(country)
   raw_data$country_counts <- as.list(sort(table(country_long$country), decreasing = TRUE))
 
-  vendor_long <- df %>% mutate(vendor = strsplit(vendors, "; ")) %>% unnest(vendor) %>% filter(vendor != "")
+  vendor_long <- df %>% mutate(vendor = strsplit(vendors, "; ")) %>% unnest(vendor) %>%
+    filter(vendor != "")
   raw_data$top_vendors <- as.list(sort(table(vendor_long$vendor), decreasing = TRUE))
 
   scored <- df %>% filter(!is.na(cvss_score))
@@ -308,14 +335,14 @@ if (file.exists("data/analysis.json")) {
       summarise(avg_score = round(mean(cvss_score, na.rm = TRUE), 2), count = n(), .groups = "drop") %>%
       arrange(desc(avg_score))
   }
-  raw_data$attack_vector_impact <- feature_analysis("attack_vector")
-  raw_data$attack_complexity_impact <- feature_analysis("attack_complexity")
+  raw_data$attack_vector_impact      <- feature_analysis("attack_vector")
+  raw_data$attack_complexity_impact  <- feature_analysis("attack_complexity")
   raw_data$privileges_required_impact <- feature_analysis("privileges_required")
-  raw_data$user_interaction_impact <- feature_analysis("user_interaction")
-  raw_data$confidentiality_impact <- feature_analysis("confidentiality_impact")
-  raw_data$integrity_impact <- feature_analysis("integrity_impact")
-  raw_data$availability_impact <- feature_analysis("availability_impact")
-  raw_data$scope_impact <- feature_analysis("scope")
+  raw_data$user_interaction_impact   <- feature_analysis("user_interaction")
+  raw_data$confidentiality_impact    <- feature_analysis("confidentiality_impact")
+  raw_data$integrity_impact          <- feature_analysis("integrity_impact")
+  raw_data$availability_impact       <- feature_analysis("availability_impact")
+  raw_data$scope_impact              <- feature_analysis("scope")
 
   raw_data$timeline <- as.list(table(df$published))
   raw_data$top_critical_cves <- df %>% filter(severity == "CRITICAL") %>%
@@ -326,8 +353,8 @@ if (file.exists("data/analysis.json")) {
     select(cve_id, published, cvss_score, severity, attack_vector,
            attack_complexity, vendors, countries, industries, description)
 
-  if (!dir.exists("data")) dir.create("data")
-  writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), "data/analysis.json")
+  if (!dir.exists(data_dir)) dir.create(data_dir, recursive = TRUE)
+  writeLines(toJSON(raw_data, auto_unbox = TRUE, pretty = TRUE), json_path)
 }
 
 summary_stats <- raw_data$summary
@@ -590,7 +617,7 @@ cat("Analysis saved to data/analysis.json\n")
 The code below **runs live** — it rebuilds the dataframe structure from the cached JSON to demonstrate how `head()` displays the result at each stage:
 
 ```{r live-demo-pipeline}
-cached <- fromJSON("data/analysis.json")
+cached <- fromJSON(json_path)
 
 cat("=== Step 1: Load raw data ===\n")
 cat("Source: data/analysis.json\n")
@@ -650,8 +677,8 @@ The following code runs live in this report — it loads the cached analysis dat
 ### Loading the JSON cache file
 
 ```{r load-cached-demo}
-cached_data <- fromJSON("data/analysis.json")
-cat("Cached file loaded: data/analysis.json\n")
+cached_data <- fromJSON(json_path)
+cat("Cached file loaded:", json_path, "\n")
 cat("Top-level keys:", paste(names(cached_data), collapse = ", "), "\n")
 cat("Total CVEs in summary:", cached_data$summary$total_cves, "\n")
 cat("Scored CVEs:", cached_data$summary$scored_cves, "\n")
@@ -889,7 +916,7 @@ cat("
 ### R Code: Profiling the raw data
 
 ```{r profiling-demo}
-prof_data <- fromJSON("data/analysis.json")
+prof_data <- fromJSON(json_path)
 
 cat("=== Data Profiling Results ===\n\n")
 cat("Structure overview:\n")
@@ -1455,7 +1482,7 @@ Box plots reveal the median, interquartile range (IQR), and outliers of the CVSS
 ### Overall CVSS Score Distribution
 
 ```{r boxplot-overall, fig.height=4, fig.width=9}
-bp_data <- fromJSON("data/analysis.json")
+bp_data <- fromJSON(json_path)
 
 sev_vec <- names(bp_data$severity_distribution)
 cnt_vec <- as.integer(unlist(bp_data$severity_distribution))
