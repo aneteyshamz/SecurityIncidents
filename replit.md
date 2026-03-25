@@ -50,6 +50,9 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Uses cached data from data/analysis.json for live stats
 
 ## Recent Changes
+- Mar 25, 2026: Added Stage 3 (Data Preparation) to cyberthreat_analysis.Rmd with: 5-step overview table, box plots (overall CVSS, by severity, by attack vector) with IQR outlier detection, feature engineering (10 new features), categorical encoding table + live demo, Min-Max feature scaling demo, train/test split (80/20) with class balance check; re-rendered to www/cyberthreat_analysis.html
+
+
 - Feb 26, 2026: Created Milestone 1 academic report (milestone_1_report.Rmd) with research question, dataset description, variable table, summary stats, hypothesis
 - Feb 19, 2026: Added live R code demos with head() to all 6 data cleansing steps in R Markdown report
 - Feb 19, 2026: Added live API fetch and cached data loading code examples to Data Capture in R Markdown

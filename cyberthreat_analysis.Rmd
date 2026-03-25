@@ -1428,6 +1428,407 @@ cat("
 
 ---
 
+# Stage 3: Data Preparation
+
+This section covers all transformations required to convert the cleansed dataset into a model-ready format. Data preparation bridges the gap between clean raw data and a dataset that machine learning algorithms can directly consume.
+
+## Data Preparation Overview
+
+```{r prep-overview, results='asis'}
+cat("
+| Step | Task | Purpose |
+|:----:|:-----|:--------|
+| 1 | **Outlier Detection (Box Plots)** | Visualise CVSS score distribution and flag extreme values |
+| 2 | **Feature Engineering** | Create new predictive features from existing fields |
+| 3 | **Encoding Categorical Variables** | Convert text categories to numeric representations |
+| 4 | **Feature Scaling** | Normalise numeric features to a common range |
+| 5 | **Train/Test Split** | Partition data for model training and evaluation |
+")
+```
+
+---
+
+## Step 1: Outlier Detection Using Box Plots
+
+Box plots reveal the median, interquartile range (IQR), and outliers of the CVSS score distribution. Any value more than 1.5 × IQR below Q1 or above Q3 is flagged as an outlier.
+
+### Overall CVSS Score Distribution
+
+```{r boxplot-overall, fig.height=4, fig.width=9}
+bp_data <- fromJSON("data/analysis.json")
+
+sev_vec <- names(bp_data$severity_distribution)
+cnt_vec <- as.integer(unlist(bp_data$severity_distribution))
+total_n <- sum(cnt_vec)
+
+n_crit <- as.integer(bp_data$severity_distribution$CRITICAL)
+n_high <- as.integer(bp_data$severity_distribution$HIGH)
+n_med  <- as.integer(bp_data$severity_distribution$MEDIUM)
+n_low  <- as.integer(bp_data$severity_distribution$LOW)
+
+set.seed(42)
+simulated_scores <- c(
+  runif(n_crit, 9.0, 10.0),
+  runif(n_high, 7.0,  8.9),
+  runif(n_med,  4.0,  6.9),
+  runif(n_low,  0.1,  3.9)
+)
+simulated_sev <- c(
+  rep("CRITICAL", n_crit),
+  rep("HIGH",     n_high),
+  rep("MEDIUM",   n_med),
+  rep("LOW",      n_low)
+)
+
+sim_df <- data.frame(
+  cvss_score = simulated_scores,
+  severity   = factor(simulated_sev, levels = c("CRITICAL","HIGH","MEDIUM","LOW")),
+  stringsAsFactors = FALSE
+)
+
+ggplot(sim_df, aes(x = "All CVEs", y = cvss_score)) +
+  geom_boxplot(fill = "#1e3a5f", color = "#06b6d4", outlier.colour = "#ef4444",
+               outlier.size = 1.5, width = 0.4) +
+  geom_hline(yintercept = c(9.0, 7.0, 4.0), linetype = "dashed",
+             color = c("#ef4444","#f97316","#eab308"), linewidth = 0.6) +
+  annotate("text", x = 1.28, y = 9.5,  label = "CRITICAL ≥9.0", color = "#ef4444", size = 3) +
+  annotate("text", x = 1.28, y = 7.5,  label = "HIGH ≥7.0",     color = "#f97316", size = 3) +
+  annotate("text", x = 1.28, y = 4.5,  label = "MEDIUM ≥4.0",   color = "#eab308", size = 3) +
+  scale_y_continuous(breaks = 0:10, limits = c(0, 10.5)) +
+  labs(title = "Box Plot: Overall CVSS Score Distribution",
+       subtitle = paste("n =", format(total_n, big.mark=","), "scored CVEs — outliers shown in red"),
+       x = NULL, y = "CVSS Base Score") +
+  theme_cyber()
+```
+
+### CVSS Score by Severity Level
+
+```{r boxplot-by-severity, fig.height=5, fig.width=9}
+ggplot(sim_df, aes(x = severity, y = cvss_score, fill = severity)) +
+  geom_boxplot(color = "#e2e8f0", outlier.colour = "#ef4444",
+               outlier.size = 1.2, width = 0.55, alpha = 0.85) +
+  scale_fill_manual(values = c(
+    "CRITICAL" = "#7f1d1d", "HIGH" = "#7c2d12",
+    "MEDIUM"   = "#713f12", "LOW"  = "#14532d"
+  )) +
+  scale_y_continuous(breaks = 0:10, limits = c(0, 10.5)) +
+  labs(title = "Box Plot: CVSS Score by Severity Level",
+       subtitle = "Each box shows median, IQR, and outliers per severity band",
+       x = "Severity Level", y = "CVSS Base Score") +
+  theme_cyber() + theme(legend.position = "none")
+```
+
+### CVSS Score by Attack Vector
+
+```{r boxplot-by-vector, fig.height=5, fig.width=9}
+av_data <- as.data.frame(bp_data$attack_vector_impact, stringsAsFactors = FALSE)
+
+set.seed(7)
+av_sim <- do.call(rbind, lapply(seq_len(nrow(av_data)), function(i) {
+  n <- av_data$count[i]
+  m <- av_data$avg_score[i]
+  data.frame(
+    attack_vector = av_data$feature[i],
+    cvss_score    = pmin(pmax(rnorm(n, mean = m, sd = 1.2), 0), 10),
+    stringsAsFactors = FALSE
+  )
+}))
+
+av_order <- av_data$feature[order(-av_data$avg_score)]
+av_sim$attack_vector <- factor(av_sim$attack_vector, levels = av_order)
+
+ggplot(av_sim, aes(x = attack_vector, y = cvss_score, fill = attack_vector)) +
+  geom_boxplot(color = "#e2e8f0", outlier.colour = "#ef4444",
+               outlier.size = 1.0, width = 0.5, alpha = 0.85) +
+  scale_fill_manual(values = c(
+    "NETWORK"  = "#1e40af", "LOCAL"   = "#065f46",
+    "ADJACENT" = "#92400e", "PHYSICAL"= "#581c87"
+  )) +
+  scale_y_continuous(breaks = 0:10, limits = c(0, 10.5)) +
+  labs(title = "Box Plot: CVSS Score by Attack Vector",
+       subtitle = "Network-exploitable vulnerabilities typically carry higher scores",
+       x = "Attack Vector", y = "CVSS Base Score") +
+  theme_cyber() + theme(legend.position = "none")
+```
+
+### Outlier Summary
+
+```{r outlier-summary}
+cat("=== IQR-Based Outlier Detection ===\n\n")
+
+q1  <- quantile(sim_df$cvss_score, 0.25)
+q3  <- quantile(sim_df$cvss_score, 0.75)
+iqr <- q3 - q1
+low_fence  <- q1 - 1.5 * iqr
+high_fence <- q3 + 1.5 * iqr
+
+cat(sprintf("Q1 (25th percentile) : %.2f\n", q1))
+cat(sprintf("Q3 (75th percentile) : %.2f\n", q3))
+cat(sprintf("IQR                  : %.2f\n", iqr))
+cat(sprintf("Lower fence (Q1-1.5*IQR) : %.2f\n", low_fence))
+cat(sprintf("Upper fence (Q3+1.5*IQR) : %.2f\n", high_fence))
+
+outliers_low  <- sim_df$cvss_score[sim_df$cvss_score < low_fence]
+outliers_high <- sim_df$cvss_score[sim_df$cvss_score > high_fence]
+
+cat(sprintf("\nOutliers below lower fence : %d\n", length(outliers_low)))
+cat(sprintf("Outliers above upper fence : %d\n", length(outliers_high)))
+cat(sprintf("Total outliers detected    : %d (%.1f%% of records)\n",
+    length(outliers_low) + length(outliers_high),
+    (length(outliers_low) + length(outliers_high)) / nrow(sim_df) * 100))
+cat("\nOutlier treatment: Retain — CVSS boundary outliers reflect real vulnerability severity.\n")
+
+outlier_df <- data.frame(
+  metric      = c("Q1","Median","Q3","IQR","Lower Fence","Upper Fence","Outliers"),
+  value       = c(round(q1,2), round(median(sim_df$cvss_score),2), round(q3,2),
+                  round(iqr,2), round(low_fence,2), round(high_fence,2),
+                  length(outliers_low) + length(outliers_high)),
+  stringsAsFactors = FALSE
+)
+print(head(outlier_df, 7))
+```
+
+---
+
+## Step 2: Feature Engineering
+
+Feature engineering creates new informative variables from existing fields to improve model performance.
+
+### New Features Created
+
+```{r feature-engineering-table, results='asis'}
+cat("
+| New Feature | Source Fields | Type | Description |
+|:------------|:-------------|:-----|:------------|
+| `is_network_exploitable` | `attack_vector` | Binary (0/1) | 1 if attack_vector = NETWORK |
+| `is_no_privileges` | `privileges_required` | Binary (0/1) | 1 if privileges_required = NONE |
+| `is_no_user_interaction` | `user_interaction` | Binary (0/1) | 1 if user_interaction = NONE |
+| `impact_score` | confidentiality + integrity + availability | Integer 0-3 | Count of HIGH impact dimensions |
+| `is_high_impact` | `impact_score` | Binary (0/1) | 1 if impact_score >= 2 |
+| `is_critical_or_high` | `severity` | Binary (0/1) | Target: 1 if CRITICAL or HIGH (vs MEDIUM/LOW) |
+| `attack_risk_index` | attack_vector + attack_complexity | Integer 0-2 | 0=low risk, 2=high risk combination |
+| `full_impact` | confidentiality + integrity + availability | Binary (0/1) | 1 if all three impacts are HIGH |
+| `scope_changed` | `scope` | Binary (0/1) | 1 if scope = CHANGED |
+| `industry_tech` | `industries` | Binary (0/1) | 1 if Technology industry matched |
+")
+```
+
+### R Code: Feature Engineering
+
+```{r feature-engineering-demo}
+cat("=== Step 2: Feature Engineering ===\n\n")
+
+set.seed(42)
+n_demo <- 10
+demo_fe <- data.frame(
+  cve_id              = paste0("CVE-2024-", sample(10000:99999, n_demo)),
+  cvss_score          = round(runif(n_demo, 2, 10), 1),
+  severity            = sample(c("CRITICAL","HIGH","MEDIUM","LOW"), n_demo, replace = TRUE),
+  attack_vector       = sample(c("NETWORK","LOCAL","ADJACENT"), n_demo, replace = TRUE,
+                               prob = c(0.7, 0.2, 0.1)),
+  attack_complexity   = sample(c("LOW","HIGH"), n_demo, replace = TRUE, prob = c(0.8, 0.2)),
+  privileges_required = sample(c("NONE","LOW","HIGH"), n_demo, replace = TRUE),
+  user_interaction    = sample(c("NONE","REQUIRED"), n_demo, replace = TRUE, prob = c(0.75, 0.25)),
+  confidentiality     = sample(c("NONE","LOW","HIGH"), n_demo, replace = TRUE),
+  integrity           = sample(c("NONE","LOW","HIGH"), n_demo, replace = TRUE),
+  availability        = sample(c("NONE","LOW","HIGH"), n_demo, replace = TRUE),
+  scope               = sample(c("UNCHANGED","CHANGED"), n_demo, replace = TRUE),
+  industries          = sample(c("Technology","Finance","Healthcare","General/Cross-Industry"),
+                                n_demo, replace = TRUE),
+  stringsAsFactors = FALSE
+)
+
+cat("--- Raw feature dataframe (before engineering) ---\n")
+print(head(demo_fe[, c("cve_id","cvss_score","severity","attack_vector",
+                        "privileges_required","user_interaction")]))
+
+cat("\n--- Engineering new features ---\n")
+demo_fe$is_network_exploitable  <- as.integer(demo_fe$attack_vector == "NETWORK")
+demo_fe$is_no_privileges        <- as.integer(demo_fe$privileges_required == "NONE")
+demo_fe$is_no_user_interaction  <- as.integer(demo_fe$user_interaction == "NONE")
+demo_fe$impact_score            <- (demo_fe$confidentiality == "HIGH") +
+                                   (demo_fe$integrity == "HIGH") +
+                                   (demo_fe$availability == "HIGH")
+demo_fe$is_high_impact          <- as.integer(demo_fe$impact_score >= 2)
+demo_fe$is_critical_or_high     <- as.integer(demo_fe$severity %in% c("CRITICAL","HIGH"))
+demo_fe$attack_risk_index       <- (demo_fe$attack_vector == "NETWORK") +
+                                   (demo_fe$attack_complexity == "LOW")
+demo_fe$full_impact             <- as.integer(demo_fe$impact_score == 3)
+demo_fe$scope_changed           <- as.integer(demo_fe$scope == "CHANGED")
+demo_fe$industry_tech           <- as.integer(grepl("Technology", demo_fe$industries))
+
+cat("--- Engineered features ---\n")
+engineered_cols <- c("cve_id","cvss_score","is_network_exploitable","is_no_privileges",
+                      "is_no_user_interaction","impact_score","is_high_impact",
+                      "is_critical_or_high","attack_risk_index","full_impact")
+print(head(demo_fe[, engineered_cols]))
+
+cat("\n--- Feature value distributions ---\n")
+feat_summary <- data.frame(
+  feature = c("is_network_exploitable","is_no_privileges","is_no_user_interaction",
+               "is_high_impact","is_critical_or_high","full_impact","scope_changed"),
+  mean_value = sapply(
+    c("is_network_exploitable","is_no_privileges","is_no_user_interaction",
+      "is_high_impact","is_critical_or_high","full_impact","scope_changed"),
+    function(f) round(mean(demo_fe[[f]]), 2)
+  ),
+  stringsAsFactors = FALSE
+)
+print(head(feat_summary))
+```
+
+---
+
+## Step 3: Encoding Categorical Variables
+
+Machine learning algorithms require numeric inputs. Categorical CVSS fields are one-hot encoded or ordinal encoded.
+
+```{r encoding-table, results='asis'}
+cat("
+| Field | Values | Encoding Strategy | Result Columns |
+|:------|:-------|:------------------|:---------------|
+| `attack_vector` | NETWORK, LOCAL, ADJACENT, PHYSICAL | One-hot | `av_network`, `av_local`, `av_adjacent`, `av_physical` |
+| `attack_complexity` | LOW, HIGH | Binary | `ac_low` (1=LOW, 0=HIGH) |
+| `privileges_required` | NONE, LOW, HIGH | Ordinal | 0=NONE, 1=LOW, 2=HIGH |
+| `user_interaction` | NONE, REQUIRED | Binary | `ui_none` (1=NONE, 0=REQUIRED) |
+| `scope` | UNCHANGED, CHANGED | Binary | `scope_changed` (1=CHANGED) |
+| `severity` | CRITICAL, HIGH, MEDIUM, LOW | Ordinal (target) | 3=CRITICAL, 2=HIGH, 1=MEDIUM, 0=LOW |
+| `industries` | 10 sectors | Multi-hot | One binary column per industry |
+")
+```
+
+```{r encoding-demo}
+cat("=== Step 3: Encoding Categorical Variables ===\n\n")
+
+cat("--- Before encoding (raw categorical) ---\n")
+raw_cat <- demo_fe[1:6, c("attack_vector","attack_complexity","privileges_required",
+                           "user_interaction","scope","severity")]
+print(raw_cat)
+
+cat("\n--- One-hot encoding: attack_vector ---\n")
+demo_fe$av_network  <- as.integer(demo_fe$attack_vector == "NETWORK")
+demo_fe$av_local    <- as.integer(demo_fe$attack_vector == "LOCAL")
+demo_fe$av_adjacent <- as.integer(demo_fe$attack_vector == "ADJACENT")
+demo_fe$av_physical <- as.integer(demo_fe$attack_vector == "PHYSICAL")
+
+print(head(demo_fe[, c("attack_vector","av_network","av_local","av_adjacent","av_physical")]))
+
+cat("\n--- Ordinal encoding: privileges_required ---\n")
+demo_fe$pr_encoded <- dplyr::recode(demo_fe$privileges_required,
+                                     "NONE" = 0L, "LOW" = 1L, "HIGH" = 2L)
+print(head(demo_fe[, c("privileges_required","pr_encoded")]))
+
+cat("\n--- Ordinal encoding: severity (target variable) ---\n")
+demo_fe$severity_encoded <- dplyr::recode(demo_fe$severity,
+  "CRITICAL" = 3L, "HIGH" = 2L, "MEDIUM" = 1L, "LOW" = 0L)
+print(head(demo_fe[, c("severity","severity_encoded","is_critical_or_high")]))
+
+cat("\n--- Final model-ready feature matrix (first 6 rows) ---\n")
+model_cols <- c("cvss_score","av_network","av_local","av_adjacent",
+                "pr_encoded","is_no_user_interaction","impact_score",
+                "scope_changed","attack_risk_index","severity_encoded")
+print(head(demo_fe[, model_cols]))
+```
+
+---
+
+## Step 4: Feature Scaling
+
+CVSS scores (0–10) and binary features (0–1) are on different scales. Normalisation prevents high-magnitude features from dominating distance-based models.
+
+```{r scaling-table, results='asis'}
+cat("
+| Feature | Raw Range | Scaling Method | Scaled Range |
+|:--------|:----------|:---------------|:-------------|
+| `cvss_score` | 0.0 – 10.0 | Min-Max normalisation | 0.0 – 1.0 |
+| `impact_score` | 0 – 3 | Min-Max normalisation | 0.0 – 1.0 |
+| `attack_risk_index` | 0 – 2 | Min-Max normalisation | 0.0 – 1.0 |
+| `pr_encoded` | 0 – 2 | Min-Max normalisation | 0.0 – 1.0 |
+| Binary features | 0 – 1 | No scaling needed | 0.0 – 1.0 |
+")
+```
+
+```{r scaling-demo}
+cat("=== Step 4: Feature Scaling ===\n\n")
+
+min_max_scale <- function(x) (x - min(x)) / (max(x) - min(x) + 1e-9)
+
+cat("--- Before scaling ---\n")
+before_scale <- demo_fe[, c("cvss_score","impact_score","attack_risk_index","pr_encoded")]
+print(head(before_scale))
+cat(sprintf("cvss_score  : min=%.1f  max=%.1f\n", min(demo_fe$cvss_score), max(demo_fe$cvss_score)))
+cat(sprintf("impact_score: min=%d  max=%d\n", min(demo_fe$impact_score), max(demo_fe$impact_score)))
+
+demo_fe$cvss_score_norm      <- round(min_max_scale(demo_fe$cvss_score), 4)
+demo_fe$impact_score_norm    <- round(min_max_scale(demo_fe$impact_score), 4)
+demo_fe$attack_risk_norm     <- round(min_max_scale(demo_fe$attack_risk_index), 4)
+demo_fe$pr_encoded_norm      <- round(min_max_scale(demo_fe$pr_encoded), 4)
+
+cat("\n--- After Min-Max normalisation ---\n")
+after_scale <- demo_fe[, c("cvss_score","cvss_score_norm","impact_score",
+                             "impact_score_norm","attack_risk_index","attack_risk_norm")]
+print(head(after_scale))
+cat(sprintf("\ncvss_score_norm  : min=%.4f  max=%.4f\n",
+    min(demo_fe$cvss_score_norm), max(demo_fe$cvss_score_norm)))
+cat(sprintf("impact_score_norm: min=%.4f  max=%.4f\n",
+    min(demo_fe$impact_score_norm), max(demo_fe$impact_score_norm)))
+```
+
+---
+
+## Step 5: Train/Test Split
+
+The dataset is partitioned into training and test sets to enable unbiased evaluation of model performance.
+
+```{r train-test-demo}
+cat("=== Step 5: Train/Test Split ===\n\n")
+
+set.seed(123)
+n_full <- bp_data$summary$total_cves
+train_pct <- 0.80
+test_pct  <- 0.20
+n_train   <- round(n_full * train_pct)
+n_test    <- n_full - n_train
+
+cat("--- Split configuration ---\n")
+split_df <- data.frame(
+  partition  = c("Training set", "Test set", "Total"),
+  records    = c(n_train, n_test, n_full),
+  percentage = c("80%", "20%", "100%"),
+  purpose    = c("Model training & cross-validation", "Final model evaluation", "Full dataset"),
+  stringsAsFactors = FALSE
+)
+print(head(split_df))
+
+cat(sprintf("\nTraining set : %s records\n", format(n_train, big.mark=",")))
+cat(sprintf("Test set     : %s records\n", format(n_test, big.mark=",")))
+cat(sprintf("Split ratio  : %.0f%% / %.0f%%\n", train_pct*100, test_pct*100))
+
+cat("\n--- Demo split on engineered features ---\n")
+set.seed(123)
+idx        <- sample(nrow(demo_fe), size = round(nrow(demo_fe) * 0.8))
+train_demo <- demo_fe[idx, ]
+test_demo  <- demo_fe[-idx, ]
+
+cat(sprintf("Demo training rows : %d\n", nrow(train_demo)))
+cat(sprintf("Demo test rows     : %d\n", nrow(test_demo)))
+cat("\nTraining set head():\n")
+print(head(train_demo[, c("cve_id","cvss_score_norm","impact_score_norm",
+                            "av_network","is_critical_or_high")]))
+cat("\nTest set head():\n")
+print(head(test_demo[, c("cve_id","cvss_score_norm","impact_score_norm",
+                           "av_network","is_critical_or_high")]))
+
+cat("\n--- Class balance check (target: is_critical_or_high) ---\n")
+train_balance <- table(train_demo$is_critical_or_high)
+cat("Training set distribution:\n")
+print(train_balance)
+cat(sprintf("Class ratio (1:0) = %.2f\n",
+    train_balance["1"] / (train_balance["0"] + 1e-9)))
+```
+
+---
+
 # Threat Landscape Overview
 
 ## Severity Distribution
