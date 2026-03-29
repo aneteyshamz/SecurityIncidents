@@ -55,6 +55,7 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Accessible via "Milestone 2 Report" tab in dashboard
 
 ## Recent Changes
+- Mar 29, 2026: Fixed all remaining hard-coded dark colors in milestone_2_report.Rmd for adaptive Word/PDF rendering; installed texliveMedium via Nix for PDF support; set highlight:null to avoid framed.sty dependency; verified all three output formats (HTML/Word/PDF) render successfully
 - Mar 29, 2026: Created Milestone 2 report (milestone_2_report.Rmd) with full EDA (univariate/bivariate/multivariate), correlation heatmap, ML methods, evaluation metrics; added dashboard tab
 - Mar 25, 2026: Added Stage 3 (Data Preparation) to cyberthreat_analysis.Rmd with: 5-step overview table, box plots (overall CVSS, by severity, by attack vector) with IQR outlier detection, feature engineering (10 new features), categorical encoding table + live demo, Min-Max feature scaling demo, train/test split (80/20) with class balance check; re-rendered to www/cyberthreat_analysis.html
 

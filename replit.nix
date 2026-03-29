@@ -1,5 +1,7 @@
 { pkgs }: {
 	deps = [
+   pkgs.texliveMedium
+   pkgs.texliveSmall
    pkgs.zip
    pkgs.rPackages.openssl
    pkgs.rPackages.curl

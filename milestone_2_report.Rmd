@@ -3,6 +3,14 @@ title: "Milestone 2: Cyberthreat Severity Prediction Using Machine Learning"
 author: "Student"
 date: "`r format(Sys.time(), '%B %d, %Y')`"
 output:
+  word_document:
+    toc: true
+    toc_depth: 3
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    highlight: null
+    extra_dependencies: []
   html_document:
     theme: cosmo
     toc: true
@@ -10,7 +18,7 @@ output:
     toc_depth: 3
 fontsize: 12pt
 geometry: margin=1in
-linestretch: 2
+linestretch: 1.5
 ---
 
 ```{r setup, include=FALSE}
@@ -33,28 +41,51 @@ rmd_dir   <- tryCatch(dirname(knitr::current_input(dir = TRUE)),
                       error = function(e) getwd())
 json_path <- file.path(rmd_dir, "data", "analysis.json")
 
+is_html <- knitr::is_html_output()
+
 cyber_colors <- c("#06b6d4", "#3b82f6", "#a855f7", "#f97316", "#22c55e",
                   "#ef4444", "#eab308", "#ec4899", "#8b5cf6", "#14b8a6",
                   "#f43f5e", "#84cc16")
 sev_colors <- c("CRITICAL" = "#ef4444", "HIGH" = "#f97316",
                 "MEDIUM" = "#eab308", "LOW" = "#22c55e", "UNKNOWN" = "#475569")
 
+txt_col   <- if (is_html) "#e2e8f0" else "#1a1a1a"
+label_col <- if (is_html) "#e2e8f0" else "#333333"
+
 theme_milestone <- function() {
-  theme_minimal(base_size = 12) +
-    theme(
-      plot.background  = element_rect(fill = "#0f172a", color = NA),
-      panel.background = element_rect(fill = "#1e293b", color = NA),
-      panel.grid.major = element_line(color = "#334155"),
-      panel.grid.minor = element_blank(),
-      text             = element_text(color = "#e2e8f0"),
-      axis.text        = element_text(color = "#94a3b8"),
-      axis.title       = element_text(color = "#cbd5e1"),
-      plot.title       = element_text(color = "#f1f5f9", face = "bold", size = 14),
-      plot.subtitle    = element_text(color = "#94a3b8", size = 11),
-      legend.background = element_rect(fill = "#1e293b", color = NA),
-      legend.text      = element_text(color = "#e2e8f0"),
-      legend.title     = element_text(color = "#cbd5e1")
-    )
+  if (is_html) {
+    theme_minimal(base_size = 12) +
+      theme(
+        plot.background  = element_rect(fill = "#0f172a", color = NA),
+        panel.background = element_rect(fill = "#1e293b", color = NA),
+        panel.grid.major = element_line(color = "#334155"),
+        panel.grid.minor = element_blank(),
+        text             = element_text(color = "#e2e8f0"),
+        axis.text        = element_text(color = "#94a3b8"),
+        axis.title       = element_text(color = "#cbd5e1"),
+        plot.title       = element_text(color = "#f1f5f9", face = "bold", size = 14),
+        plot.subtitle    = element_text(color = "#94a3b8", size = 11),
+        legend.background = element_rect(fill = "#1e293b", color = NA),
+        legend.text      = element_text(color = "#e2e8f0"),
+        legend.title     = element_text(color = "#cbd5e1")
+      )
+  } else {
+    theme_minimal(base_size = 12) +
+      theme(
+        plot.background  = element_rect(fill = "white", color = NA),
+        panel.background = element_rect(fill = "#f8f9fa", color = NA),
+        panel.grid.major = element_line(color = "#dee2e6"),
+        panel.grid.minor = element_blank(),
+        text             = element_text(color = "#1a1a1a"),
+        axis.text        = element_text(color = "#495057"),
+        axis.title       = element_text(color = "#212529"),
+        plot.title       = element_text(color = "#1a1a1a", face = "bold", size = 14),
+        plot.subtitle    = element_text(color = "#6c757d", size = 11),
+        legend.background = element_rect(fill = "white", color = NA),
+        legend.text      = element_text(color = "#1a1a1a"),
+        legend.title     = element_text(color = "#212529")
+      )
+  }
 }
 ```
 
@@ -317,7 +348,7 @@ sev_df$pct <- round(sev_df$count / sum(sev_df$count) * 100, 1)
 ggplot(sev_df, aes(x = severity, y = count, fill = severity)) +
   geom_bar(stat = "identity", width = 0.6, alpha = 0.9) +
   geom_text(aes(label = paste0(format(count, big.mark=","), "\n(", pct, "%)")),
-            vjust = -0.3, color = "#e2e8f0", size = 3.5) +
+            vjust = -0.3, color = label_col, size = 3.5) +
   scale_fill_manual(values = sev_colors) +
   scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.15))) +
   labs(title = "Bar Plot: Severity Distribution of CVEs",
@@ -336,7 +367,7 @@ ind_sorted$pct <- round(ind_sorted$cve_count / sum(ind_sorted$cve_count) * 100, 
 ind_sorted$label <- paste0(ind_sorted$industry, "\n", ind_sorted$pct, "%")
 
 ggplot(ind_sorted, aes(x = "", y = cve_count, fill = industry)) +
-  geom_bar(stat = "identity", width = 1, color = "#0f172a", linewidth = 0.5) +
+  geom_bar(stat = "identity", width = 1, color = if (is_html) "#0f172a" else "#dee2e6", linewidth = 0.5) +
   coord_polar(theta = "y") +
   scale_fill_manual(values = setNames(cyber_colors[seq_len(nrow(ind_sorted))],
                                        ind_sorted$industry)) +
@@ -361,9 +392,9 @@ av_plot$label_pos <- (av_plot$ymin + av_plot$ymax) / 2
 av_plot$label <- paste0(av_plot$feature, "\n", av_plot$pct, "%")
 
 ggplot(av_plot, aes(ymax = ymax, ymin = ymin, xmax = 4, xmin = 2.5, fill = feature)) +
-  geom_rect(color = "#0f172a", linewidth = 0.5) +
+  geom_rect(color = if (is_html) "#0f172a" else "#dee2e6", linewidth = 0.5) +
   geom_text(aes(x = 3.25, y = label_pos, label = label),
-            color = "#e2e8f0", size = 3.5) +
+            color = label_col, size = 3.5) +
   coord_polar(theta = "y") +
   xlim(c(1, 4)) +
   scale_fill_manual(values = c("NETWORK" = "#3b82f6", "LOCAL" = "#22c55e",
@@ -388,7 +419,7 @@ cty_sorted$pct <- round(cty_sorted$cve_count / sum(cty_sorted$cve_count) * 100, 
 ggplot(cty_sorted, aes(x = country, y = cve_count, fill = cve_count)) +
   geom_bar(stat = "identity", width = 0.65) +
   geom_text(aes(label = paste0(format(cve_count, big.mark=","), " (", pct, "%)")),
-            hjust = -0.1, color = "#e2e8f0", size = 3) +
+            hjust = -0.1, color = label_col, size = 3) +
   scale_fill_gradient(low = "#1e3a5f", high = "#06b6d4") +
   scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.25))) +
   coord_flip() +
@@ -408,7 +439,7 @@ ac_df$pct <- round(ac_df$count / sum(ac_df$count) * 100, 1)
 ggplot(ac_df, aes(x = feature, y = count, fill = feature)) +
   geom_bar(stat = "identity", width = 0.5, alpha = 0.9) +
   geom_text(aes(label = paste0(format(count, big.mark=","), "\n(", pct, "%)")),
-            vjust = -0.3, color = "#e2e8f0", size = 3.5) +
+            vjust = -0.3, color = label_col, size = 3.5) +
   scale_fill_manual(values = c("LOW" = "#ef4444", "HIGH" = "#22c55e", "MEDIUM" = "#eab308")) +
   scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.15))) +
   labs(title = "Count Plot: Attack Complexity Distribution",
@@ -433,9 +464,9 @@ if (nrow(pr_df) > 0) {
   pr_df$ymax <- cumsum(pr_df$count / sum(pr_df$count))
 
   ggplot(pr_df, aes(xmin = 0, xmax = pct, ymin = ymin, ymax = ymax, fill = feature)) +
-    geom_rect(color = "#0f172a", linewidth = 1) +
+    geom_rect(color = if (is_html) "#0f172a" else "#dee2e6", linewidth = 1) +
     geom_text(aes(x = pct / 2, y = (ymin + ymax) / 2, label = label),
-              color = "#f1f5f9", size = 4, fontface = "bold") +
+              color = label_col, size = 4, fontface = "bold") +
     scale_fill_manual(values = c("NONE" = "#ef4444", "LOW" = "#f97316", "HIGH" = "#22c55e")) +
     labs(title = "Treemap: CVEs by Privileges Required",
          subtitle = "No-privilege vulnerabilities represent the greatest exposure") +
@@ -459,7 +490,7 @@ We understand that **Network**-exploitable vulnerabilities carry significantly h
 ggplot(av_df, aes(x = reorder(feature, -avg_score), y = avg_score, fill = feature)) +
   geom_bar(stat = "identity", width = 0.5, alpha = 0.9) +
   geom_text(aes(label = sprintf("%.2f\n(n=%s)", avg_score, format(count, big.mark=","))),
-            vjust = -0.3, color = "#e2e8f0", size = 3.5) +
+            vjust = -0.3, color = label_col, size = 3.5) +
   scale_fill_manual(values = c("NETWORK" = "#3b82f6", "LOCAL" = "#22c55e",
                                 "ADJACENT" = "#f97316", "PHYSICAL" = "#a855f7")) +
   scale_y_continuous(limits = c(0, 10), breaks = 0:10) +
@@ -475,7 +506,7 @@ The CVSS score distribution for various severity levels is given below, confirmi
 
 ```{r bi-severity-box, fig.height=5}
 ggplot(sim_df, aes(x = severity, y = cvss_score, fill = severity)) +
-  geom_boxplot(color = "#e2e8f0", outlier.colour = "#ef4444",
+  geom_boxplot(color = label_col, outlier.colour = "#ef4444",
                outlier.size = 1.2, width = 0.55, alpha = 0.85) +
   scale_fill_manual(values = c("CRITICAL" = "#7f1d1d", "HIGH" = "#7c2d12",
                                 "MEDIUM" = "#713f12", "LOW" = "#14532d")) +
@@ -500,7 +531,7 @@ ggplot(ind_merged, aes(x = industry, y = avg_score, fill = avg_score)) +
   geom_bar(stat = "identity", width = 0.6) +
   geom_text(aes(label = sprintf("%.2f (n=%s)", avg_score,
                 format(cve_count, big.mark=","))),
-            hjust = -0.1, color = "#e2e8f0", size = 3) +
+            hjust = -0.1, color = label_col, size = 3) +
   scale_fill_gradient(low = "#1e3a5f", high = "#ef4444") +
   scale_y_continuous(limits = c(0, 10), breaks = 0:10) +
   coord_flip() +
@@ -525,7 +556,7 @@ sim_country_avg$country <- factor(sim_country_avg$country,
 ggplot(sim_country_avg, aes(x = country, y = avg_score, fill = avg_score)) +
   geom_bar(stat = "identity", width = 0.6) +
   geom_text(aes(label = sprintf("%.2f", avg_score)),
-            hjust = -0.1, color = "#e2e8f0", size = 3) +
+            hjust = -0.1, color = label_col, size = 3) +
   scale_fill_gradient(low = "#1e3a5f", high = "#f97316") +
   scale_y_continuous(limits = c(0, 10), breaks = 0:10) +
   coord_flip() +
@@ -550,7 +581,7 @@ impact_combined$feature <- factor(impact_combined$feature,
 ggplot(impact_combined, aes(x = feature, y = avg_score, fill = feature)) +
   geom_bar(stat = "identity", width = 0.5, alpha = 0.9) +
   geom_text(aes(label = sprintf("%.2f\n(n=%s)", avg_score, format(count, big.mark=","))),
-            vjust = -0.3, color = "#e2e8f0", size = 3) +
+            vjust = -0.3, color = label_col, size = 3) +
   facet_wrap(~dimension, ncol = 3) +
   scale_fill_manual(values = c("HIGH" = "#ef4444", "LOW" = "#eab308", "NONE" = "#22c55e")) +
   scale_y_continuous(limits = c(0, 10), breaks = seq(0, 10, 2)) +
@@ -558,7 +589,7 @@ ggplot(impact_combined, aes(x = feature, y = avg_score, fill = feature)) +
        subtitle = "HIGH impact in any dimension is strongly associated with higher severity",
        x = "Impact Level", y = "Average CVSS Score") +
   theme_milestone() + theme(legend.position = "none",
-                             strip.text = element_text(color = "#e2e8f0", size = 11))
+                             strip.text = element_text(color = label_col, size = 11))
 ```
 
 ### f) Bar Plot: User Interaction vs Average CVSS Score
@@ -569,7 +600,7 @@ Vulnerabilities requiring no user interaction are rated significantly higher, as
 ggplot(ui_df, aes(x = feature, y = avg_score, fill = feature)) +
   geom_bar(stat = "identity", width = 0.4, alpha = 0.9) +
   geom_text(aes(label = sprintf("%.2f\n(n=%s)", avg_score, format(count, big.mark=","))),
-            vjust = -0.3, color = "#e2e8f0", size = 4) +
+            vjust = -0.3, color = label_col, size = 4) +
   scale_fill_manual(values = c("NONE" = "#ef4444", "REQUIRED" = "#22c55e")) +
   scale_y_continuous(limits = c(0, 10), breaks = 0:10) +
   labs(title = "Bar Plot: User Interaction vs Average CVSS Score",
@@ -654,7 +685,7 @@ par_plots <- lapply(selected_pairs, function(vars) {
 gridExtra::grid.arrange(
   grobs = par_plots, ncol = 3, nrow = 2,
   top = grid::textGrob("Pair Plots: Key Feature Relationships by Severity",
-                        gp = grid::gpar(col = "#f1f5f9", fontsize = 14, fontface = "bold"))
+                        gp = grid::gpar(col = label_col, fontsize = 14, fontface = "bold"))
 )
 ```
 
@@ -682,11 +713,15 @@ cor_long$Var2 <- factor(var_labels[as.character(cor_long$Var2)],
                          levels = rev(var_labels))
 
 ggplot(cor_long, aes(x = Var1, y = Var2, fill = Correlation)) +
-  geom_tile(color = "#0f172a", linewidth = 0.5) +
+  geom_tile(color = if (is_html) "#0f172a" else "#dee2e6", linewidth = 0.5) +
   geom_text(aes(label = sprintf("%.2f", Correlation)),
-            color = ifelse(abs(cor_long$Correlation) > 0.4, "#0f172a", "#e2e8f0"),
+            color = ifelse(abs(cor_long$Correlation) > 0.4,
+                           if (is_html) "#0f172a" else "#333333",
+                           label_col),
             size = 3.2) +
-  scale_fill_gradient2(low = "#3b82f6", mid = "#1e293b", high = "#ef4444",
+  scale_fill_gradient2(low = "#3b82f6",
+                        mid = if (is_html) "#1e293b" else "#f0f0f0",
+                        high = "#ef4444",
                         midpoint = 0, limits = c(-1, 1)) +
   labs(title = "Heatmap: Correlation Matrix of CVSS Features",
        subtitle = "Examining linear relationships between encoded vulnerability attributes",
@@ -792,7 +827,7 @@ sev_df$severity <- factor(sev_df$severity,
 ggplot(sev_df, aes(x = severity, y = pct, fill = severity)) +
   geom_bar(stat = "identity", width = 0.5, alpha = 0.9) +
   geom_text(aes(label = paste0(pct, "%")), vjust = -0.3,
-            color = "#e2e8f0", size = 4) +
+            color = label_col, size = 4) +
   scale_fill_manual(values = sev_colors) +
   scale_y_continuous(limits = c(0, 60), breaks = seq(0, 60, 10)) +
   labs(title = "Class Distribution: Target Variable (Severity)",
