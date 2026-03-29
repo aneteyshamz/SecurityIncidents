@@ -43,13 +43,19 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - NVD API date ranges target 2024-2025 data with multiple fallback ranges
 - CSS embedded via includeCSS("www/style.css") to avoid Shiny static file serving issues
 
-## Milestone Report
+## Milestone Reports
 - **milestone_1_report.Rmd**: Academic Milestone 1 report following rubric template
 - Includes: Business Problem, Research Question, Dataset Description, Variable Table, Summary Stats, Sample Data, Reasoning/Hypothesis, References
 - Renders to www/milestone_1_report.html
 - Uses cached data from data/analysis.json for live stats
 
+- **milestone_2_report.Rmd**: Academic Milestone 2 report (EDA & ML Methods)
+- Includes: Introduction/Background, Research Question (with IV/DV/ML methods), Dataset Description (16-variable table), Data Preparation (null checks, feature encoding), Descriptive Statistics, Univariate Analysis (6 charts: severity bar, industry pie, attack vector donut, country bar, complexity count, privileges treemap), Bivariate Analysis (6 charts: vector vs score, severity box plot, industry vs score, country vs score, impact dimensions facet, user interaction vs score), Multivariate Analysis (pair plots, correlation heatmap), Data Understanding observations, ML Algorithms (Random Forest, SVM, Decision Tree, Logistic Regression, XGBoost), Evaluation Metrics (Accuracy, Precision, Recall, F1, AUC-ROC, Confusion Matrix), References
+- Renders to www/milestone_2_report.html
+- Accessible via "Milestone 2 Report" tab in dashboard
+
 ## Recent Changes
+- Mar 29, 2026: Created Milestone 2 report (milestone_2_report.Rmd) with full EDA (univariate/bivariate/multivariate), correlation heatmap, ML methods, evaluation metrics; added dashboard tab
 - Mar 25, 2026: Added Stage 3 (Data Preparation) to cyberthreat_analysis.Rmd with: 5-step overview table, box plots (overall CVSS, by severity, by attack vector) with IQR outlier detection, feature engineering (10 new features), categorical encoding table + live demo, Min-Max feature scaling demo, train/test split (80/20) with class balance check; re-rendered to www/cyberthreat_analysis.html
 
 

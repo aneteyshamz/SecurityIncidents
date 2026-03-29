@@ -23,7 +23,10 @@ library(jsonlite)
 library(dplyr)
 library(knitr)
 
-cached <- fromJSON("data/analysis.json")
+rmd_dir   <- tryCatch(dirname(knitr::current_input(dir = TRUE)),
+                      error = function(e) getwd())
+json_path <- file.path(rmd_dir, "data", "analysis.json")
+cached <- fromJSON(json_path)
 summary_stats <- cached$summary
 ```
 

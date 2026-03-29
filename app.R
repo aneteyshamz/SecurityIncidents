@@ -93,7 +93,8 @@ ui <- dashboardPage(
       menuItem("Geographic Impact", tabName = "geographic", icon = icon("globe")),
       menuItem("Severity Factors", tabName = "severity", icon = icon("chart-bar")),
       menuItem("Critical CVEs", tabName = "critical", icon = icon("exclamation-triangle")),
-      menuItem("R Markdown Report", tabName = "report", icon = icon("file-alt"))
+      menuItem("R Markdown Report", tabName = "report", icon = icon("file-alt")),
+      menuItem("Milestone 2 Report", tabName = "milestone2", icon = icon("graduation-cap"))
     ),
     tags$hr(style = "border-color: #1e293b;"),
     div(style = "padding: 10px 15px;",
@@ -316,6 +317,12 @@ ui <- dashboardPage(
               p(style = "color: #94a3b8;",
                 "Click 'Render R Report' in the sidebar to generate the report from current data."),
               uiOutput("report_frame")
+      ),
+      tabItem(tabName = "milestone2",
+              h3(class = "section-title", "Milestone 2: EDA & ML Methods"),
+              p(style = "color: #94a3b8;",
+                "Academic report with full EDA, univariate/bivariate/multivariate analysis, and ML methodology."),
+              uiOutput("milestone2_frame")
       )
     )
   )
@@ -392,12 +399,17 @@ server <- function(input, output, session) {
       return()
     }
 
-    withProgress(message = "Rendering R Markdown report...", value = 0.5, {
+    withProgress(message = "Rendering reports...", value = 0.3, {
       tryCatch({
+        setProgress(value = 0.3, detail = "Rendering main R Markdown report...")
         rmarkdown::render("cyberthreat_analysis.Rmd", output_dir = ".", quiet = TRUE)
         file.copy("cyberthreat_analysis.html", "www/cyberthreat_analysis.html", overwrite = TRUE)
         rv$report_ready <- TRUE
-        rv$status <- "Report rendered successfully!"
+
+        setProgress(value = 0.7, detail = "Rendering Milestone 2 report...")
+        rmarkdown::render("milestone_2_report.Rmd", output_file = "www/milestone_2_report.html", quiet = TRUE)
+
+        rv$status <- "Both reports rendered successfully!"
         setProgress(value = 1, detail = "Done!")
       }, error = function(e) {
         rv$status <- paste0("Report error: ", e$message)
@@ -701,6 +713,18 @@ server <- function(input, output, session) {
       tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
                tags$h3("Report Not Yet Generated"),
                tags$p("Load NVD data first, then click 'Render R Report' in the sidebar."))
+    }
+  })
+
+  output$milestone2_frame <- renderUI({
+    if (file.exists("www/milestone_2_report.html")) {
+      tags$iframe(src = "milestone_2_report.html",
+                  width = "100%", height = "800px",
+                  style = "border: 1px solid #1e293b; border-radius: 12px;")
+    } else {
+      tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
+               tags$h3("Milestone 2 Report Not Yet Generated"),
+               tags$p("The report will be available after rendering."))
     }
   })
 }
