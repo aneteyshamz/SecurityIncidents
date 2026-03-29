@@ -59,7 +59,13 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Renders to www/milestone_3_report.html, .docx, .pdf
 - Accessible via "Milestone 3 Report" tab in dashboard
 
+- **milestone_4_report.Rmd**: Academic Milestone 4 report (Model Revision & Evaluation)
+- Includes: Final Research Question (evolution table across milestones), Model Revision (revision summary table, 4 models: DT/RF/SVM/Logistic Regression), Final Results (accuracy comparison, confusion matrix, per-class metrics), Analysis of Model (feature importance Gini + accuracy, LOFO sensitivity, permutation sensitivity, 5-fold stratified CV, ROC curves with AUC, model diagnostics table, OOB convergence), Full Analysis & Initial Conclusion (data insights, model justification, limitations), References
+- Renders to www/milestone_4_report.html, .docx, .pdf
+- Accessible via "Milestone 4 Report" tab in dashboard
+
 ## Recent Changes
+- Mar 29, 2026: Created Milestone 4 report (milestone_4_report.Rmd) with: Final Research Question evolution, Model Revision (4 models: DT/RF/SVM/Logistic Regression), sensitivity analysis (LOFO + permutation), 5-fold cross-validation, ROC curves with AUC, model diagnostics, initial conclusion; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Created Milestone 3 report (milestone_3_report.Rmd) with: Analysis Approach (revised research question, feature engineering, model selection rationale), Decision Tree/Random Forest/SVM models with tuning, confusion matrices, per-class metrics, accuracy comparison; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Fixed all remaining hard-coded dark colors in milestone_2_report.Rmd for adaptive Word/PDF rendering; installed texliveMedium via Nix for PDF support; set highlight:null to avoid framed.sty dependency; verified all three output formats (HTML/Word/PDF) render successfully
 - Mar 29, 2026: Created Milestone 2 report (milestone_2_report.Rmd) with full EDA (univariate/bivariate/multivariate), correlation heatmap, ML methods, evaluation metrics; added dashboard tab
