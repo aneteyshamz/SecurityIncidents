@@ -54,7 +54,13 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Renders to www/milestone_2_report.html
 - Accessible via "Milestone 2 Report" tab in dashboard
 
+- **milestone_3_report.Rmd**: Academic Milestone 3 report (Initial ML Model)
+- Includes: Analysis Approach (revised research question, feature engineering with ordinal encoding, model selection rationale), Train/Test Split (80/20), Decision Tree (CART with pruning/cp tuning), Random Forest (300 trees, mtry tuning, feature importance, OOB convergence), SVM (radial kernel, cost/gamma grid search), Performance Metrics (accuracy, macro precision/recall/F1), Confusion Matrices (3-panel), Per-Class Metrics (faceted bar), Accuracy Comparison, Evaluation of Results (reasonableness, missing elements, error sources), Next Steps (XGBoost, SMOTE, 10-fold CV, ROC/AUC), References
+- Renders to www/milestone_3_report.html, .docx, .pdf
+- Accessible via "Milestone 3 Report" tab in dashboard
+
 ## Recent Changes
+- Mar 29, 2026: Created Milestone 3 report (milestone_3_report.Rmd) with: Analysis Approach (revised research question, feature engineering, model selection rationale), Decision Tree/Random Forest/SVM models with tuning, confusion matrices, per-class metrics, accuracy comparison; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Fixed all remaining hard-coded dark colors in milestone_2_report.Rmd for adaptive Word/PDF rendering; installed texliveMedium via Nix for PDF support; set highlight:null to avoid framed.sty dependency; verified all three output formats (HTML/Word/PDF) render successfully
 - Mar 29, 2026: Created Milestone 2 report (milestone_2_report.Rmd) with full EDA (univariate/bivariate/multivariate), correlation heatmap, ML methods, evaluation metrics; added dashboard tab
 - Mar 25, 2026: Added Stage 3 (Data Preparation) to cyberthreat_analysis.Rmd with: 5-step overview table, box plots (overall CVSS, by severity, by attack vector) with IQR outlier detection, feature engineering (10 new features), categorical encoding table + live demo, Min-Max feature scaling demo, train/test split (80/20) with class balance check; re-rendered to www/cyberthreat_analysis.html

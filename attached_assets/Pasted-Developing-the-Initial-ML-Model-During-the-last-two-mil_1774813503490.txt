@@ -1,0 +1,14 @@
+Developing the Initial ML Model
+During the last two milestones, you may have been thinking about different ways to create a model that explains your thoughts. To complete this milestone, you may have to explore or experiment with different machine learning models. The main objective is to draft your model, explain what you did, and explain why it is the best model for your research question using some metrics. Are you leaving out any variables that could strengthen your model? Are there other machine learning models you might want to implement and try with dataset? Why or why not?
+Deliverable
+For milestone 3, please ensure you have the following REQUIRED sections ONLY:
+Analysis Approach: Describe your analysis, including the Machine Learning model(s) you selected in the context of your final research question, as well as feature engineering, modeling, and performance evaluation.
+Please do especially ensure you clearly state your final, possibly revised, research question in a separate sub-section
+Preliminary Results: Summarize your results, including suitable performance measures and metrics, and visualizations of the initial results.
+Please also ensure you describe any tuning you did to the model.
+Next Steps: Describe the final analysis you intend to do, including any potential revisions or additional algorithms you might want to compare and why.
+Please address the scale of the problem, model complexity, and which tools you might utlize, as well.
+Tips
+This is also a good time to revise your research question. You'll likely want to start by identifying the independent (predictor) and dependent (target) variables involved in your problem. Then, you should check for the variance in the independent variables and for correlations between the independent variables and the target variable.
+At this point, you might only have formulated the first version of your research question as something along the lines of: is there a correlation between the predictor variables and the target variable? E.g., if you're dealing with the customer retention in a bank problem, you might focus on three predictor variables (number of transactions, annual balance, and credit score) and the target variable (customer status).
+Then, as you identify the initial correlations and learn about the different machine learning methods that utilize predictor and target variables, you might refine your research question by thinking about how likely it might be for a customer that has been with the bank for more than five years, with an income greater than 75K, with a credit score greater than 650, to leave the bank? As you analyze the problem domain and the potential machine learning algorithms further, you might finalize your research question as a regression-style problem and formulate your research question as follows: can we predict the probability of a customer leaving the bank using their credit score, annual income, and time with the bank?

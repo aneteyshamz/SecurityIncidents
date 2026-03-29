@@ -94,7 +94,8 @@ ui <- dashboardPage(
       menuItem("Severity Factors", tabName = "severity", icon = icon("chart-bar")),
       menuItem("Critical CVEs", tabName = "critical", icon = icon("exclamation-triangle")),
       menuItem("R Markdown Report", tabName = "report", icon = icon("file-alt")),
-      menuItem("Milestone 2 Report", tabName = "milestone2", icon = icon("graduation-cap"))
+      menuItem("Milestone 2 Report", tabName = "milestone2", icon = icon("graduation-cap")),
+      menuItem("Milestone 3 Report", tabName = "milestone3", icon = icon("cogs"))
     ),
     tags$hr(style = "border-color: #1e293b;"),
     div(style = "padding: 10px 15px;",
@@ -323,6 +324,12 @@ ui <- dashboardPage(
               p(style = "color: #94a3b8;",
                 "Academic report with full EDA, univariate/bivariate/multivariate analysis, and ML methodology."),
               uiOutput("milestone2_frame")
+      ),
+      tabItem(tabName = "milestone3",
+              h3(class = "section-title", "Milestone 3: Initial ML Model"),
+              p(style = "color: #94a3b8;",
+                "Decision Tree, Random Forest, and SVM models with performance metrics and tuning."),
+              uiOutput("milestone3_frame")
       )
     )
   )
@@ -406,10 +413,13 @@ server <- function(input, output, session) {
         file.copy("cyberthreat_analysis.html", "www/cyberthreat_analysis.html", overwrite = TRUE)
         rv$report_ready <- TRUE
 
-        setProgress(value = 0.7, detail = "Rendering Milestone 2 report...")
+        setProgress(value = 0.5, detail = "Rendering Milestone 2 report...")
         rmarkdown::render("milestone_2_report.Rmd", output_file = "www/milestone_2_report.html", quiet = TRUE)
 
-        rv$status <- "Both reports rendered successfully!"
+        setProgress(value = 0.8, detail = "Rendering Milestone 3 report...")
+        rmarkdown::render("milestone_3_report.Rmd", output_file = "www/milestone_3_report.html", quiet = TRUE)
+
+        rv$status <- "All reports rendered successfully!"
         setProgress(value = 1, detail = "Done!")
       }, error = function(e) {
         rv$status <- paste0("Report error: ", e$message)
@@ -724,6 +734,18 @@ server <- function(input, output, session) {
     } else {
       tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
                tags$h3("Milestone 2 Report Not Yet Generated"),
+               tags$p("The report will be available after rendering."))
+    }
+  })
+
+  output$milestone3_frame <- renderUI({
+    if (file.exists("www/milestone_3_report.html")) {
+      tags$iframe(src = "milestone_3_report.html",
+                  width = "100%", height = "800px",
+                  style = "border: 1px solid #1e293b; border-radius: 12px;")
+    } else {
+      tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
+               tags$h3("Milestone 3 Report Not Yet Generated"),
                tags$p("The report will be available after rendering."))
     }
   })
