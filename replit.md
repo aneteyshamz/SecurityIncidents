@@ -64,7 +64,13 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Renders to www/milestone_4_report.html, .docx, .pdf
 - Accessible via "Milestone 4 Report" tab in dashboard
 
+- **final_report.Rmd**: Final project report (comprehensive synthesis)
+- Includes: Title Page, Abstract (300 words), Table of Contents, Introduction (with research question evolution), EDA/Data Appraisal (severity distribution, bivariate analysis, data preparation), ML Techniques (4 algorithms with tuning details, encoding scheme), Initial Evaluation (accuracy comparison, confusion matrices, per-class metrics, LOFO + permutation sensitivity, 5-fold CV), Final Model (Random Forest architecture, feature importance, selection justification), Final Results (ROC curves with AUC, final confusion matrix, model verdict table), Limitations (8 items: data, methodological, practical), Conclusion (5 key findings, future work), References (12 sources), Appendix (source code listing)
+- Renders to www/final_report.html, .docx, .pdf
+- Accessible via "Final Report" tab in dashboard
+
 ## Recent Changes
+- Mar 30, 2026: Created final project report (final_report.Rmd) — comprehensive synthesis of all milestones into a cohesive academic report with all required sections; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Created Milestone 4 report (milestone_4_report.Rmd) with: Final Research Question evolution, Model Revision (4 models: DT/RF/SVM/Logistic Regression), sensitivity analysis (LOFO + permutation), 5-fold cross-validation, ROC curves with AUC, model diagnostics, initial conclusion; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Created Milestone 3 report (milestone_3_report.Rmd) with: Analysis Approach (revised research question, feature engineering, model selection rationale), Decision Tree/Random Forest/SVM models with tuning, confusion matrices, per-class metrics, accuracy comparison; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Fixed all remaining hard-coded dark colors in milestone_2_report.Rmd for adaptive Word/PDF rendering; installed texliveMedium via Nix for PDF support; set highlight:null to avoid framed.sty dependency; verified all three output formats (HTML/Word/PDF) render successfully

@@ -96,7 +96,8 @@ ui <- dashboardPage(
       menuItem("R Markdown Report", tabName = "report", icon = icon("file-alt")),
       menuItem("Milestone 2 Report", tabName = "milestone2", icon = icon("graduation-cap")),
       menuItem("Milestone 3 Report", tabName = "milestone3", icon = icon("cogs")),
-      menuItem("Milestone 4 Report", tabName = "milestone4", icon = icon("check-circle"))
+      menuItem("Milestone 4 Report", tabName = "milestone4", icon = icon("check-circle")),
+      menuItem("Final Report", tabName = "finalreport", icon = icon("award"))
     ),
     tags$hr(style = "border-color: #1e293b;"),
     div(style = "padding: 10px 15px;",
@@ -337,6 +338,12 @@ ui <- dashboardPage(
               p(style = "color: #94a3b8;",
                 "Final model evaluation with sensitivity analysis, ROC curves, cross-validation, and conclusion."),
               uiOutput("milestone4_frame")
+      ),
+      tabItem(tabName = "finalreport",
+              h3(class = "section-title", "Final Report: Cyberthreat Severity Prediction"),
+              p(style = "color: #94a3b8;",
+                "Complete final project report with abstract, EDA, ML techniques, evaluation, final model, results, limitations, and conclusion."),
+              uiOutput("final_report_frame")
       )
     )
   )
@@ -426,8 +433,11 @@ server <- function(input, output, session) {
         setProgress(value = 0.6, detail = "Rendering Milestone 3 report...")
         rmarkdown::render("milestone_3_report.Rmd", output_file = "www/milestone_3_report.html", quiet = TRUE)
 
-        setProgress(value = 0.85, detail = "Rendering Milestone 4 report...")
+        setProgress(value = 0.7, detail = "Rendering Milestone 4 report...")
         rmarkdown::render("milestone_4_report.Rmd", output_file = "www/milestone_4_report.html", quiet = TRUE)
+
+        setProgress(value = 0.85, detail = "Rendering Final report...")
+        rmarkdown::render("final_report.Rmd", output_file = "www/final_report.html", quiet = TRUE)
 
         rv$status <- "All reports rendered successfully!"
         setProgress(value = 1, detail = "Done!")
@@ -768,6 +778,18 @@ server <- function(input, output, session) {
     } else {
       tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
                tags$h3("Milestone 4 Report Not Yet Generated"),
+               tags$p("The report will be available after rendering."))
+    }
+  })
+
+  output$final_report_frame <- renderUI({
+    if (file.exists("www/final_report.html")) {
+      tags$iframe(src = "final_report.html",
+                  width = "100%", height = "800px",
+                  style = "border: 1px solid #1e293b; border-radius: 12px;")
+    } else {
+      tags$div(style = "text-align: center; padding: 60px; color: #94a3b8;",
+               tags$h3("Final Report Not Yet Generated"),
                tags$p("The report will be available after rendering."))
     }
   })
