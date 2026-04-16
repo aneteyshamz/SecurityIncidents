@@ -69,7 +69,14 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Renders to www/final_report.html, .docx, .pdf
 - Accessible via "Final Report" tab in dashboard
 
+- **final_presentation.pptx**: Final data-exploratory PowerPoint presentation (27 slides, 16:9)
+- Sections: Title, (1) Intro & Background, (2) Research Questions, (3) Phase 1 Data Capture — sources/techniques/challenges, (4) Phase 2 Data Cleansing — 6-step pipeline, challenges, special techniques, (5) Phase 3 Data Preparation — 10 engineered features + preparation decisions, (6) Phase 4 Data Analysis — descriptive stats + edge cases, (7) Phase 5 Presentation & Visualization — 5 native pptx charts (attack vector, industry impact, geography, severity donut, model comparison) each paired with "why it matters" commentary, (8) Conclusion — RQs answered, future analysis, learning reflection (learned / didn't learn / wish we covered), Thank You
+- Dark cybersecurity theme matching dashboard; native editable pptx charts (not images)
+- Built via scripts/generate_presentation.py (python-pptx); pulls live stats from data/analysis.json
+- Output: www/final_presentation.pptx
+
 ## Recent Changes
+- Apr 16, 2026: Created final PowerPoint presentation (27 slides) covering Intro, RQs, all 5 project phases, and Conclusion; built with python-pptx using live NVD statistics from data/analysis.json; includes 5 native editable charts; generator at scripts/generate_presentation.py
 - Mar 30, 2026: Created final project report (final_report.Rmd) — comprehensive synthesis of all milestones into a cohesive academic report with all required sections; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Created Milestone 4 report (milestone_4_report.Rmd) with: Final Research Question evolution, Model Revision (4 models: DT/RF/SVM/Logistic Regression), sensitivity analysis (LOFO + permutation), 5-fold cross-validation, ROC curves with AUC, model diagnostics, initial conclusion; added dashboard tab; renders to HTML/Word/PDF
 - Mar 29, 2026: Created Milestone 3 report (milestone_3_report.Rmd) with: Analysis Approach (revised research question, feature engineering, model selection rationale), Decision Tree/Random Forest/SVM models with tuning, confusion matrices, per-class metrics, accuracy comparison; added dashboard tab; renders to HTML/Word/PDF
