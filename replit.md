@@ -69,10 +69,13 @@ An interactive R Shiny web dashboard that fetches live vulnerability data from t
 - Renders to www/final_report.html, .docx, .pdf
 - Accessible via "Final Report" tab in dashboard
 
-- **final_presentation.pptx**: Final data-exploratory PowerPoint presentation (27 slides, 16:9)
-- Sections: Title, (1) Intro & Background, (2) Research Questions, (3) Phase 1 Data Capture — sources/techniques/challenges, (4) Phase 2 Data Cleansing — 6-step pipeline, challenges, special techniques, (5) Phase 3 Data Preparation — 10 engineered features + preparation decisions, (6) Phase 4 Data Analysis — descriptive stats + edge cases, (7) Phase 5 Presentation & Visualization — 5 native pptx charts (attack vector, industry impact, geography, severity donut, model comparison) each paired with "why it matters" commentary, (8) Conclusion — RQs answered, future analysis, learning reflection (learned / didn't learn / wish we covered), Thank You
+- **final_presentation.pptx**: Final data-exploratory PowerPoint presentation (28 slides, 16:9)
+- Sections: Title (with shield medallion + tagline pills), Pipeline Overview (5-phase visual flow with arrows), (1) Intro & Background, (2) Research Questions, (3) Phase 1 Data Capture, (4) Phase 2 Data Cleansing, (5) Phase 3 Data Preparation, (6) Phase 4 Data Analysis, (7) Phase 5 Presentation & Visualization (5 native editable pptx charts), (8) Conclusion (RQs answered, future analysis, learning reflection), Thank You
+- Each section has a richly graphical divider slide: large translucent section numeral, decorative dot grid, circular icon badge with thematic glyph (◆ ? ↓ ✦ ⚙ ∑ ▦ ✓), color accent dots, vertical accent band
+- Title and Thank You slides feature dot-grid texture, corner accent bars, shield medallion, and pill-style tag badges
 - Dark cybersecurity theme matching dashboard; native editable pptx charts (not images)
 - Built via scripts/generate_presentation.py (python-pptx); pulls live stats from data/analysis.json
+- Model metrics sourced from final_report.Rmd test-set results to ensure consistency
 - Output: www/final_presentation.pptx
 
 ## Recent Changes

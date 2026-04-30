@@ -85,19 +85,104 @@ def add_bullets(slide, left, top, width, height, items, *,
     return tb
 
 
-def section_header(slide, section_num, title, subtitle=None):
+def add_dot_grid(slide, left, top, cols, rows, *, dot=0.08, gap=0.22, color=CYAN, alpha_fade=True):
+    """Decorative grid of dots for visual texture."""
+    for r in range(rows):
+        for c in range(cols):
+            d = slide.shapes.add_shape(MSO_SHAPE.OVAL,
+                                       left + Inches(c * gap),
+                                       top + Inches(r * gap),
+                                       Inches(dot), Inches(dot))
+            d.line.fill.background()
+            d.fill.solid()
+            # Fade dots toward edges for a softer look
+            if alpha_fade and (r + c) % 3 == 0:
+                d.fill.fore_color.rgb = GREY
+            else:
+                d.fill.fore_color.rgb = color
+
+
+def add_icon_circle(slide, left, top, size, glyph, *, color=CYAN, glyph_color=WHITE, glyph_size=28):
+    """Icon-style circular badge with a unicode glyph."""
+    ring = slide.shapes.add_shape(MSO_SHAPE.OVAL, left, top, size, size)
+    ring.line.color.rgb = color
+    ring.line.width = Pt(2.0)
+    ring.fill.solid()
+    ring.fill.fore_color.rgb = DEEP
+    add_text(slide, left, top, size, size, glyph,
+             size=glyph_size, bold=True, color=color,
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
+
+def add_corner_accent(slide):
+    """Top-right decorative corner triangle/rect motif."""
+    for i, c in enumerate([CYAN, GOLD, ACCENT]):
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,
+                                     SW - Inches(0.5 + i * 0.18),
+                                     Inches(0.0),
+                                     Inches(0.10), Inches(0.6 + i * 0.2))
+        bar.line.fill.background()
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = c
+
+
+def section_header(slide, section_num, title, subtitle=None, glyph="●"):
     add_bg(slide)
+    # Left vertical accent band
     band = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(0), Inches(0.35), SH)
     band.line.fill.background()
     band.fill.solid()
     band.fill.fore_color.rgb = CYAN
-    add_text(slide, Inches(0.7), Inches(0.35), Inches(2.5), Inches(0.5),
+
+    # Big translucent section numeral in the background (decorative)
+    num_only = section_num.replace("SECTION", "").strip() or section_num
+    big = slide.shapes.add_textbox(Inches(8.5), Inches(1.6), Inches(4.5), Inches(5.5))
+    btf = big.text_frame
+    btf.word_wrap = False
+    p = btf.paragraphs[0]
+    p.alignment = PP_ALIGN.RIGHT
+    r = p.add_run()
+    r.text = num_only
+    r.font.size = Pt(360)
+    r.font.bold = True
+    r.font.color.rgb = DEEP
+    r.font.name = "Calibri"
+
+    # Dot-grid texture (top-left)
+    add_dot_grid(slide, Inches(0.7), Inches(5.5), 18, 6, color=CYAN)
+
+    # Icon badge
+    add_icon_circle(slide, Inches(0.7), Inches(0.5), Inches(0.8), glyph,
+                    color=CYAN, glyph_size=24)
+
+    # Eyebrow + title + subtitle
+    add_text(slide, Inches(1.7), Inches(0.55), Inches(6), Inches(0.5),
              section_num, size=14, bold=True, color=CYAN)
-    add_text(slide, Inches(0.7), Inches(0.8), Inches(12), Inches(1.2),
-             title, size=40, bold=True, color=WHITE)
+    add_text(slide, Inches(1.7), Inches(0.95), Inches(6), Inches(0.4),
+             "—————", size=14, color=GREY)
+
+    add_text(slide, Inches(0.7), Inches(2.5), Inches(8), Inches(1.5),
+             title, size=44, bold=True, color=WHITE)
+
+    # Underline accent
+    rule = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,
+                                  Inches(0.7), Inches(3.95),
+                                  Inches(1.6), Emu(45000))
+    rule.line.fill.background()
+    rule.fill.solid()
+    rule.fill.fore_color.rgb = CYAN
+
     if subtitle:
-        add_text(slide, Inches(0.7), Inches(2.0), Inches(12), Inches(0.6),
-                 subtitle, size=20, color=LIGHT)
+        add_text(slide, Inches(0.7), Inches(4.2), Inches(8), Inches(1.2),
+                 subtitle, size=18, color=LIGHT)
+
+    # Three accent dots bottom-left
+    for i, c in enumerate([CYAN, GOLD, ACCENT]):
+        d = slide.shapes.add_shape(MSO_SHAPE.OVAL,
+                                   Inches(0.7 + i * 0.3),
+                                   Inches(6.6), Inches(0.18), Inches(0.18))
+        d.line.fill.background()
+        d.fill.solid(); d.fill.fore_color.rgb = c
 
 
 def content_slide(title, eyebrow=None):
@@ -132,7 +217,19 @@ def metric_card(slide, left, top, width, height, value, label, color=CYAN):
 # ---------- TITLE SLIDE ----------
 s = prs.slides.add_slide(BLANK)
 add_bg(s)
-# Decorative band
+
+# Background dot-grid for texture (subtle, top-right cluster only)
+add_dot_grid(s, Inches(8.5), Inches(0.5), 14, 8, dot=0.07, gap=0.32, color=DEEP, alpha_fade=False)
+
+# Decorative top-right corner accent
+add_corner_accent(s)
+
+# Bottom horizontal accent bar
+hbar = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(7.35), SW, Inches(0.15))
+hbar.line.fill.background()
+hbar.fill.solid(); hbar.fill.fore_color.rgb = CYAN
+
+# Left-side three colored bars
 for i, c in enumerate([CYAN, ACCENT, GOLD]):
     bar = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.6 + i*0.25),
                               Inches(2.2), Inches(0.15), Inches(0.8))
@@ -140,25 +237,129 @@ for i, c in enumerate([CYAN, ACCENT, GOLD]):
     bar.fill.solid()
     bar.fill.fore_color.rgb = c
 
+# Shield/lock icon (built from circle + chevron) for cybersecurity theming
+shield = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(10.8), Inches(2.5),
+                             Inches(2.0), Inches(2.0))
+shield.line.color.rgb = CYAN; shield.line.width = Pt(3)
+shield.fill.solid(); shield.fill.fore_color.rgb = DEEP
+inner = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(11.1), Inches(2.8),
+                            Inches(1.4), Inches(1.4))
+inner.line.color.rgb = GOLD; inner.line.width = Pt(1.5)
+inner.fill.solid(); inner.fill.fore_color.rgb = NAVY
+add_text(s, Inches(10.8), Inches(2.5), Inches(2.0), Inches(2.0), "◈",
+         size=60, bold=True, color=CYAN, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
 add_text(s, Inches(0.6), Inches(1.3), Inches(10), Inches(0.5),
          "DATA EXPLORATORY — FINAL PROJECT", size=16, bold=True, color=CYAN)
-add_text(s, Inches(0.6), Inches(3.2), Inches(12), Inches(1.5),
+add_text(s, Inches(0.6), Inches(3.2), Inches(10), Inches(1.5),
          "Cyberthreat Analysis", size=54, bold=True, color=WHITE)
-add_text(s, Inches(0.6), Inches(4.3), Inches(12), Inches(1.0),
+add_text(s, Inches(0.6), Inches(4.3), Inches(10), Inches(1.0),
          "Predicting CVE Severity from CVSS Attack Characteristics",
-         size=24, color=LIGHT)
-add_text(s, Inches(0.6), Inches(6.2), Inches(12), Inches(0.5),
-         f"Data Source: NIST National Vulnerability Database (NVD) API 2.0  •  "
-         f"{DATA['summary']['total_cves']:,} CVEs analyzed",
-         size=14, color=GREY)
+         size=22, color=LIGHT)
+
+# Tagline pills
+pills = [("NVD API 2.0", CYAN), (f"{DATA['summary']['total_cves']:,} CVEs", GOLD),
+         ("4 ML Models", ACCENT), ("Random Forest", CYAN)]
+left = Inches(0.6)
+for label, color in pills:
+    pill = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, Inches(5.6),
+                               Inches(1.55), Inches(0.45))
+    pill.adjustments[0] = 0.5
+    pill.line.color.rgb = color; pill.line.width = Pt(1)
+    pill.fill.solid(); pill.fill.fore_color.rgb = NAVY
+    add_text(s, left, Inches(5.6), Inches(1.55), Inches(0.45),
+             label, size=11, bold=True, color=color,
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    left += Inches(1.7)
+
 add_text(s, Inches(0.6), Inches(6.7), Inches(12), Inches(0.4),
-         "April 2026", size=14, color=GREY)
+         "April 2026  •  Cyberthreat Analysis Dashboard",
+         size=13, color=GREY)
+
+
+# ---------- AGENDA / PIPELINE OVERVIEW ----------
+s = content_slide("End-to-End Project Pipeline", "AGENDA  •  HOW THIS DECK IS ORGANIZED")
+
+# Five connected phase cards forming a horizontal flow
+phases = [
+    ("01", "CAPTURE", "NVD API ingestion", CYAN, "↓"),
+    ("02", "CLEANSE", "6-step pipeline", GOLD, "✦"),
+    ("03", "PREPARE", "Feature engineering", ACCENT, "⚙"),
+    ("04", "ANALYZE", "Descriptive stats", CYAN, "∑"),
+    ("05", "PRESENT", "Charts & ML results", GOLD, "▦"),
+]
+card_w = Inches(2.25)
+gap = Inches(0.15)
+total_w = card_w * 5 + gap * 4
+start_left = (SW - total_w) // 2
+top = Inches(2.3)
+for i, (num, name, desc, col, glyph) in enumerate(phases):
+    left = start_left + (card_w + gap) * i
+
+    # Card
+    card = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, card_w, Inches(2.6))
+    card.adjustments[0] = 0.06
+    card.line.color.rgb = col; card.line.width = Pt(1.5)
+    card.fill.solid(); card.fill.fore_color.rgb = DEEP
+
+    # Big number watermark
+    add_text(s, left, top + Inches(0.1), card_w, Inches(0.7),
+             num, size=44, bold=True, color=col,
+             align=PP_ALIGN.CENTER)
+    # Icon glyph
+    add_text(s, left, top + Inches(0.85), card_w, Inches(0.6),
+             glyph, size=30, color=col, align=PP_ALIGN.CENTER)
+    # Phase name
+    add_text(s, left, top + Inches(1.55), card_w, Inches(0.4),
+             name, size=14, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
+    # Description
+    add_text(s, left, top + Inches(1.95), card_w, Inches(0.5),
+             desc, size=11, color=LIGHT, align=PP_ALIGN.CENTER)
+
+    # Connector arrow between cards
+    if i < len(phases) - 1:
+        arrow_left = left + card_w + Emu(5000)
+        arrow = s.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW,
+                                   arrow_left, top + Inches(1.15),
+                                   gap - Emu(10000), Inches(0.3))
+        arrow.line.fill.background()
+        arrow.fill.solid(); arrow.fill.fore_color.rgb = GREY
+
+# Section markers below the flow
+add_text(s, Inches(0.6), Inches(5.3), Inches(12.1), Inches(0.5),
+         "Each phase maps to one section of this presentation.",
+         size=14, color=LIGHT, align=PP_ALIGN.CENTER)
+
+# Sections list as a footer
+sections = [
+    ("§1", "Intro & Background", CYAN),
+    ("§2", "Research Questions", GOLD),
+    ("§3–7", "Phases 1–5", ACCENT),
+    ("§8", "Conclusion", CYAN),
+]
+sect_w = Inches(2.6)
+sect_total = sect_w * 4 + Inches(0.3) * 3
+sect_left = (SW - sect_total) // 2
+for i, (label, name, col) in enumerate(sections):
+    L = sect_left + (sect_w + Inches(0.3)) * i
+    box = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, L, Inches(6.0),
+                             sect_w, Inches(0.85))
+    box.adjustments[0] = 0.18
+    box.line.color.rgb = col; box.line.width = Pt(0.75)
+    box.fill.solid(); box.fill.fore_color.rgb = NAVY
+    add_text(s, L, Inches(6.05), sect_w, Inches(0.35),
+             label, size=12, bold=True, color=col,
+             align=PP_ALIGN.CENTER)
+    add_text(s, L, Inches(6.4), sect_w, Inches(0.4),
+             name, size=12, color=WHITE, align=PP_ALIGN.CENTER)
+
 
 # ---------- SECTION 1: INTRO & BACKGROUND ----------
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 1",
                "Introduction & Background",
-               "The cybersecurity landscape and why CVE severity prediction matters")
+               "The cybersecurity landscape and why CVE severity prediction matters",
+               glyph="◆")
 
 s = content_slide("Background: The Cybersecurity Challenge", "1.1  INTRODUCTION")
 add_bullets(s, Inches(0.6), Inches(1.7), Inches(8.0), Inches(5.5), [
@@ -189,7 +390,8 @@ add_text(s, Inches(8.8), Inches(2.4), Inches(4.0), Inches(4.0),
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 2",
                "Research Questions",
-               "What we set out to investigate")
+               "What we set out to investigate",
+               glyph="?")
 
 s = content_slide("Research Questions", "2.1  THE QUESTIONS WE ANSWERED")
 
@@ -225,7 +427,8 @@ for label, text, color in q_data:
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 3",
                "Phase 1 — Data Capture",
-               "Sources, techniques, and the challenges we overcame")
+               "Sources, techniques, and the challenges we overcame",
+               glyph="↓")
 
 s = content_slide("Data Source & Acquisition Technique", "3.1  DATA CAPTURE")
 add_text(s, Inches(0.6), Inches(1.6), Inches(6.2), Inches(0.5),
@@ -260,7 +463,8 @@ add_bullets(s, Inches(0.6), Inches(5.4), Inches(12.2), Inches(2.0), [
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 4",
                "Phase 2 — Data Cleansing",
-               "What we cleaned, how we cleaned it, and what broke")
+               "What we cleaned, how we cleaned it, and what broke",
+               glyph="✦")
 
 s = content_slide("Cleansing Pipeline", "4.1  DATA CLEANSING")
 steps = [
@@ -309,7 +513,8 @@ add_bullets(s, Inches(7.0), Inches(2.0), Inches(5.8), Inches(5.0), [
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 5",
                "Phase 3 — Data Preparation",
-               "Feature engineering and transformations for ML")
+               "Feature engineering and transformations for ML",
+               glyph="⚙")
 
 s = content_slide("Engineered Features", "5.1  DATA PREPARATION")
 add_text(s, Inches(0.6), Inches(1.6), Inches(12.2), Inches(0.5),
@@ -356,7 +561,8 @@ add_bullets(s, Inches(0.6), Inches(1.7), Inches(12.1), Inches(5.5), [
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 6",
                "Phase 4 — Data Analysis",
-               "Descriptive statistics and edge cases")
+               "Descriptive statistics and edge cases",
+               glyph="∑")
 
 s = content_slide("Descriptive Statistics at a Glance", "6.1  KEY METRICS")
 summary = DATA["summary"]
@@ -405,7 +611,7 @@ add_bullets(s, Inches(8.1), Inches(3.75), Inches(4.7), Inches(3.5), [
     "NETWORK attack vector averages 6.66 vs 5.10 for LOCAL",
     "LOW attack-complexity averages 6.32 (easier → more severe)",
     "Manufacturing has the highest avg severity (7.40) among industries",
-    "United States produces the largest share of identified vendors (~30%)",
+    "United States accounts for ~34% of all CVEs (and ~92% of mapped vendors)",
 ], size=12)
 
 s = content_slide("Edge Cases Encountered", "6.2  EDGE CASES & ANOMALIES")
@@ -422,7 +628,8 @@ add_bullets(s, Inches(0.6), Inches(1.7), Inches(12.1), Inches(5.5), [
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 7",
                "Phase 5 — Presentation & Visualization",
-               "The charts that tell the story")
+               "The charts that tell the story",
+               glyph="▦")
 
 # Chart 1: Attack vector impact
 s = content_slide("Attack Vector vs. Avg CVSS", "7.1  WHY NETWORK-FACING CVES ARE WORSE")
@@ -590,7 +797,8 @@ add_bullets(s, Inches(8.3), Inches(2.3), Inches(4.6), Inches(4.7), [
 s = prs.slides.add_slide(BLANK)
 section_header(s, "SECTION 8",
                "Conclusion",
-               "Revisiting our research questions — with answers")
+               "Revisiting our research questions — with answers",
+               glyph="✓")
 
 s = content_slide("Answering Our Research Questions", "8.1  WHAT WE FOUND")
 answers = [
@@ -665,18 +873,53 @@ add_bullets(s, Inches(8.9), Inches(2.05), Inches(4.0), Inches(5.2), [
 # Thank you slide
 s = prs.slides.add_slide(BLANK)
 add_bg(s)
+
+# Background dot-grid texture (subtle corner clusters only)
+add_dot_grid(s, Inches(0.5), Inches(0.5), 10, 6, dot=0.07, gap=0.32, color=DEEP, alpha_fade=False)
+add_dot_grid(s, Inches(9.5), Inches(5.5), 10, 6, dot=0.07, gap=0.32, color=DEEP, alpha_fade=False)
+
+# Top + bottom horizontal accent bars
+for y in (Inches(0.0), Inches(7.35)):
+    bar = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), y, SW, Inches(0.15))
+    bar.line.fill.background()
+    bar.fill.solid(); bar.fill.fore_color.rgb = CYAN
+
+# Centered shield/check medallion
+shield = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(5.67), Inches(0.9),
+                             Inches(2.0), Inches(2.0))
+shield.line.color.rgb = CYAN; shield.line.width = Pt(3)
+shield.fill.solid(); shield.fill.fore_color.rgb = DEEP
+add_text(s, Inches(5.67), Inches(0.9), Inches(2.0), Inches(2.0), "✓",
+         size=72, bold=True, color=CYAN, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
+# Three colored bars (vertical)
 for i, c in enumerate([CYAN, ACCENT, GOLD]):
-    bar = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.6 + i*0.25),
-                              Inches(2.7), Inches(0.15), Inches(0.8))
+    bar = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(5.85 + i*0.25),
+                              Inches(3.3), Inches(0.15), Inches(0.6))
     bar.line.fill.background()
     bar.fill.solid(); bar.fill.fore_color.rgb = c
-add_text(s, Inches(0.6), Inches(3.6), Inches(12), Inches(1.5),
-         "Thank You", size=64, bold=True, color=WHITE)
-add_text(s, Inches(0.6), Inches(4.8), Inches(12), Inches(0.6),
-         "Questions & Discussion", size=24, color=LIGHT)
-add_text(s, Inches(0.6), Inches(6.8), Inches(12), Inches(0.4),
-         "Cyberthreat Analysis  •  Data Exploratory Final  •  April 2026",
-         size=13, color=GREY)
+
+add_text(s, Inches(0.6), Inches(4.1), Inches(12), Inches(1.5),
+         "Thank You", size=72, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
+add_text(s, Inches(0.6), Inches(5.4), Inches(12), Inches(0.6),
+         "Questions & Discussion", size=22, color=LIGHT, align=PP_ALIGN.CENTER)
+
+# Three colorful pills with project tags
+tags = [("CYBERTHREAT ANALYSIS", CYAN),
+        ("DATA EXPLORATORY FINAL", GOLD),
+        ("APRIL 2026", ACCENT)]
+total = Inches(2.6) * 3 + Inches(0.3) * 2
+left = (SW - total) // 2
+for label, col in tags:
+    pill = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, Inches(6.3),
+                               Inches(2.6), Inches(0.5))
+    pill.adjustments[0] = 0.5
+    pill.line.color.rgb = col; pill.line.width = Pt(1)
+    pill.fill.solid(); pill.fill.fore_color.rgb = NAVY
+    add_text(s, left, Inches(6.3), Inches(2.6), Inches(0.5),
+             label, size=11, bold=True, color=col,
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    left += Inches(2.9)
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 prs.save(OUT)
