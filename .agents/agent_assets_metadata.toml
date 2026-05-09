@@ -1,8 +1,0 @@
-uploads = []
-generated = []
-
-[[outputs]]
-id = "p-23pIC0STF3LUoTEQh4T"
-uri = "file://www/final_reflection.docx"
-type = "word_document"
-title = "Final Project Reflection (1 page)"
